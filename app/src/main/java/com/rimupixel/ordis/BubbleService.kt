@@ -1,5 +1,6 @@
 package com.rimupixel.ordis
 
+import android.Manifest
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.Notification
@@ -9,12 +10,14 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
 import android.provider.Settings
 import android.text.InputType
 import android.util.TypedValue
@@ -33,9 +36,12 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.rimupixel.ordis.brain.OrdisBrain
+import com.rimupixel.ordis.voice.VoiceInput
+import com.rimupixel.ordis.voice.VoiceOutput
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -50,7 +56,13 @@ class BubbleService : Service() {
         var isRunning = false
             private set
 
+        /** true si el servicio en primer plano incluye el tipo "microphone" (Android 14+). */
+        @Volatile
+        var hasMicType = false
+            private set
+
         const val ACTION_STOP = "com.rimupixel.ordis.STOP"
+        private const val HOLD_THRESHOLD_MS = 400L
         private const val CHANNEL_ID = "ordis_bubble"
         private const val NOTIF_ID = 1
     }
@@ -68,7 +80,17 @@ class BubbleService : Service() {
     private lateinit var scroll: ScrollView
     private lateinit var input: EditText
     private lateinit var sendBtn: Button
+    private lateinit var micBtn: Button
+    private lateinit var voiceBtn: Button
     private var busy = false
+
+    // Voz: se crean en el hilo principal (onCreate del servicio corre en el principal).
+    private var voiceOut: VoiceOutput? = null
+    private var voiceIn: VoiceInput? = null
+    /** Modo "tocar para hablar": un toque corto deja escuchando hasta el próximo toque. */
+    private var micTapMode = false
+    private var micDownAt = 0L
+    private var micIgnoreUp = false
 
     private val brain by lazy {
         OrdisBrain({ Prefs.apiKey(applicationContext) }, { Prefs.model(applicationContext) })
@@ -79,6 +101,7 @@ class BubbleService : Service() {
     override fun onCreate() {
         super.onCreate()
         wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        voiceOut = runCatching { VoiceOutput(this) }.getOrNull()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -105,7 +128,12 @@ class BubbleService : Service() {
 
     override fun onDestroy() {
         isRunning = false
+        hasMicType = false
         scope.cancel()
+        voiceIn?.release()
+        voiceIn = null
+        voiceOut?.shutdown()
+        voiceOut = null
         hidePanel()
         bubble?.let { runCatching { wm.removeView(it) } }
         bubble = null
@@ -135,11 +163,28 @@ class BubbleService : Service() {
             .setOngoing(true)
             .build()
         if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            // El tipo "microphone" sólo se puede pedir con RECORD_AUDIO concedido y la app en primer plano.
+            // Si no se puede (ej. reinicio en segundo plano), seguimos sólo con specialUse: nunca crasheamos.
+            val special = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            if (hasMicPermission()) {
+                try {
+                    startForeground(NOTIF_ID, notification, special or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+                    hasMicType = true
+                    return
+                } catch (e: Exception) {
+                    hasMicType = false
+                }
+            }
+            startForeground(NOTIF_ID, notification, special)
+            hasMicType = false
         } else {
             startForeground(NOTIF_ID, notification)
+            hasMicType = hasMicPermission()
         }
     }
+
+    private fun hasMicPermission() =
+        ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
     // ---------- Utilidades ----------
 
@@ -292,26 +337,28 @@ class BubbleService : Service() {
             textSize = 16f
             setTypeface(typeface, android.graphics.Typeface.BOLD)
         }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        header.addView(Button(this).apply {
-            text = "Limpiar"
-            isAllCaps = false
-            textSize = 12f
-            setOnClickListener {
-                brain.reset()
-                messages.removeAllViews()
-                addMessage("Memoria de la conversación borrada. ¿En qué más puedo ayudar, Operador?", fromUser = false)
-            }
+        voiceBtn = headerButton(voiceLabel()) {
+            val on = !Prefs.voiceEnabled(this)
+            Prefs.setVoiceEnabled(this, on)
+            if (!on) voiceOut?.stop()
+            voiceBtn.text = voiceLabel()
+        }
+        voiceBtn.contentDescription = "Voz de Ordis"
+        header.addView(voiceBtn)
+        header.addView(headerButton("Limpiar") {
+            voiceOut?.stop()
+            voiceIn?.cancel()
+            brain.reset()
+            messages.removeAllViews()
+            addMessage("Memoria de la conversación borrada. ¿En qué más puedo ayudar, Operador?", fromUser = false)
         })
-        header.addView(Button(this).apply {
-            text = "Apagar"
-            isAllCaps = false
-            textSize = 12f
-            setOnClickListener { stopSelf() }
+        header.addView(headerButton("Apagar") {
+            voiceOut?.stop()
+            stopSelf()
         })
-        header.addView(Button(this).apply {
-            text = "✕"
-            textSize = 14f
-            setOnClickListener { hidePanel() }
+        header.addView(headerButton("✕") {
+            voiceOut?.stop()
+            hidePanel()
         })
         root.addView(header)
 
@@ -352,12 +399,21 @@ class BubbleService : Service() {
             setOnClickListener { send() }
         }
         inputRow.addView(sendBtn)
+        micBtn = Button(this).apply {
+            text = "🎤"
+            contentDescription = "Hablar (mantener apretado)"
+            minWidth = 0
+            minimumWidth = dp(48)
+            setOnTouchListener { v, ev -> onMicTouch(v, ev) }
+        }
+        inputRow.addView(micBtn)
         root.addView(inputRow)
 
         // Contenedor que cierra el panel con la tecla Atrás
         val container = object : FrameLayout(this) {
             override fun dispatchKeyEvent(event: KeyEvent): Boolean {
                 if (event.keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) {
+                    voiceOut?.stop()
                     hidePanel(); return true
                 }
                 return super.dispatchKeyEvent(event)
@@ -385,6 +441,7 @@ class BubbleService : Service() {
 
     private fun hidePanel() {
         val p = panel ?: return
+        voiceIn?.cancel()
         runCatching {
             (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
                 .hideSoftInputFromWindow(p.windowToken, 0)
@@ -395,7 +452,7 @@ class BubbleService : Service() {
 
     private fun addMessage(text: String, fromUser: Boolean): TextView {
         val tv = TextView(this).apply {
-            this.text = text
+            this.text = if (fromUser) text else OrdisText.forDisplay(text)
             setTextIsSelectable(true)
             textSize = 14f
             setTextColor(if (fromUser) Color.BLACK else ContextCompat.getColor(this@BubbleService, R.color.ordis_text))
@@ -435,10 +492,106 @@ class BubbleService : Service() {
             } catch (e: Exception) {
                 "Ordis tuvo un error: ${e.message ?: e.javaClass.simpleName}"
             }
-            pending.text = answer
+            pending.text = OrdisText.forDisplay(answer)
             scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
             busy = false
             sendBtn.isEnabled = true
+            if (Prefs.voiceEnabled(this@BubbleService) && voiceIn?.isListening != true) voiceOut?.speak(answer)
         }
+    }
+
+    // ---------- Voz ----------
+
+    private fun voiceLabel() = if (Prefs.voiceEnabled(this)) "🔊 Voz" else "🔇 Voz"
+
+    private fun headerButton(label: String, onClick: () -> Unit) = Button(this).apply {
+        text = label
+        isAllCaps = false
+        textSize = 12f
+        minWidth = 0
+        minimumWidth = 0
+        setPadding(dp(8), paddingTop, dp(8), paddingBottom)
+        setOnClickListener { onClick() }
+    }
+
+    /** Mantener apretado para hablar; un toque corto deja el micrófono abierto hasta tocar de nuevo. */
+    private fun onMicTouch(v: View, ev: MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                val vin = voiceIn
+                if (vin != null && vin.isListening) {
+                    // Segundo toque en modo "tocar": terminar.
+                    vin.stop()
+                    micIgnoreUp = true
+                    return true
+                }
+                micIgnoreUp = false
+                micTapMode = false
+                micDownAt = SystemClock.uptimeMillis()
+                if (!startListening()) micIgnoreUp = true
+            }
+            MotionEvent.ACTION_UP -> {
+                if (micIgnoreUp) { micIgnoreUp = false; return true }
+                val held = SystemClock.uptimeMillis() - micDownAt
+                if (held >= HOLD_THRESHOLD_MS) {
+                    voiceIn?.stop() // soltó: mandamos lo dicho
+                } else {
+                    micTapMode = true // toque corto: sigue escuchando
+                    toast("Te escucho, Operador. Tocá 🎤 de nuevo para terminar.")
+                }
+                v.performClick()
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                if (!micIgnoreUp && !micTapMode) voiceIn?.stop()
+            }
+        }
+        return true
+    }
+
+    /** Devuelve true si empezó a escuchar. */
+    private fun startListening(): Boolean {
+        voiceOut?.stop()
+        if (!hasMicPermission()) {
+            addMessage(
+                "Operador, Ordis no tiene permiso para usar el micrófono. Abrí la app Ordis y tocá «Dar permiso de micrófono».",
+                fromUser = false
+            )
+            return false
+        }
+        if (Build.VERSION.SDK_INT >= 34 && !hasMicType) {
+            // Intentamos sumar el tipo "microphone" al servicio; si Android no lo deja, avisamos.
+            runCatching { startInForeground() }
+            if (!hasMicType) toast("Si el micrófono no responde, abrí la app Ordis un momento y volvé.")
+        }
+        val vin = voiceIn ?: VoiceInput(
+            this,
+            onPartial = { t -> input.setText(t); input.setSelection(input.text.length) },
+            onFinal = { t ->
+                if (t.isNotBlank()) input.setText(t)
+                micTapMode = false
+                if (input.text.isNotBlank()) send()
+            },
+            onError = { msg -> micTapMode = false; if (msg != null) toast(msg) },
+            onStateChange = { listening -> updateMicButton(listening) },
+        ).also { voiceIn = it }
+        if (!vin.isAvailable()) {
+            addMessage(
+                "Operador, este teléfono no tiene un servicio de reconocimiento de voz disponible. Instalá o activá la app de Google.",
+                fromUser = false
+            )
+            return false
+        }
+        vin.start()
+        return vin.isListening
+    }
+
+    private fun updateMicButton(listening: Boolean) {
+        if (!::micBtn.isInitialized) return
+        micBtn.text = if (listening) "⏺" else "🎤"
+        if (listening) input.hint = "Escuchando…" else input.hint = "Preguntale a Ordis…"
+    }
+
+    private fun toast(msg: String) {
+        runCatching { Toast.makeText(this, msg, Toast.LENGTH_SHORT).show() }
     }
 }

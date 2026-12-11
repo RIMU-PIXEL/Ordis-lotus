@@ -4,7 +4,7 @@
 
 > Proyecto de fans, sin afiliación con Digital Extremes. Warframe y Ordis son marcas de Digital Extremes.
 
-## Qué hace (Etapa 1)
+## Qué hace (Etapa 2)
 
 - **Burbuja flotante** que se dibuja encima de cualquier app (incluido el juego). La arrastrás y se pega al borde.
 - **Panel de chat** compacto: tocás la burbuja, escribís la pregunta y Ordis contesta. Se cierra con ✕, con Atrás o tocando de nuevo la burbuja.
@@ -13,6 +13,11 @@
   - Si la pregunta habla de cosas en vivo (Baro, fisuras, incursión/sortie, cacería de arconte, ciclos de Cetus/Vallis/Cambion, Nightwave, alertas, invasiones, Camino de Acero, Duviri), consulta [warframestat.us](https://api.warframestat.us/pc/?language=es).
   - Le pasa todo a **Google Gemini** (con tu propia API key gratuita) para armar la respuesta, con la personalidad de Ordis.
   - Si el dato no está en el contexto, Ordis te lo dice en lugar de inventar.
+  - **Más rápido:** busca en la wiki directo con tus palabras (más un glosario español→inglés: catalizador, reactor, fisuras, incursión, Baro, arconte, Camino de Acero…) y consulta wiki y estado del mundo en paralelo. Sólo si no encuentra nada le pide a Gemini que traduzca la búsqueda.
+- **Voz (gratis, del sistema):**
+  - **Hablale:** mantené apretado 🎤 al lado de «Enviar», hablá y soltá; la pregunta se envía sola. Con un toque corto queda escuchando hasta que tocás 🎤 otra vez. Usa el reconocimiento de voz de Android (es-AR, o es-ES si no está).
+  - **Ordis te contesta en voz alta** con el TTS del teléfono (tono un poco más agudo, sin clonar ninguna voz de DE). Botón «🔊 Voz» en el panel para activarla o silenciarla (queda guardado). Se calla al tocar 🎤, Limpiar, ✕ o Apagar.
+  - En el chat las líneas *glitch* se ven en cursiva, sin asteriscos.
 
 ## Instalación
 
@@ -42,6 +47,13 @@ El modelo por defecto es `gemini-flash-latest`. Si Google lo retira, la app busc
 | Notificaciones (Android 13+) | Mostrar la notificación fija del servicio (con botón «Detener»). |
 | Servicio en primer plano | Que Android no mate la burbuja mientras jugás. |
 | Internet | Consultar la wiki, warframestat.us y Gemini. |
+| Micrófono | Hablarle a Ordis con 🎤. Se pide al abrir la app (o con «Dar permiso de micrófono»). Sin este permiso todo lo demás funciona igual. |
+
+### Notas sobre la voz
+
+- El reconocimiento usa el servicio de voz de Google del teléfono: suele necesitar internet y la app de Google activa.
+- En Android 14, para usar el micrófono desde la burbuja, iniciala desde la app con el permiso ya concedido. Si diste el permiso con la burbuja ya andando, abrí la app Ordis un momento y se habilita solo.
+- La calidad de la voz depende de las voces instaladas. Podés bajar voces en español en **Ajustes → Sistema → Idiomas → Salida de texto a voz** (motor de Google → Instalar datos de voz → Español).
 
 ## Compilar
 
@@ -53,6 +65,6 @@ El APK se compila solo con GitHub Actions en cada push a `main` (`.github/workfl
 
 ## Hoja de ruta
 
-- **Etapa 1 (esta):** burbuja flotante + chat de texto + wiki + estado del mundo + Gemini.
-- **Etapa 2:** voz de entrada y salida (reconocimiento de voz y TTS del sistema con un filtro estilo cefalón). Sin clonar voces de personajes ni actores de DE.
+- **Etapa 1:** burbuja flotante + chat de texto + wiki + estado del mundo + Gemini.
+- **Etapa 2 (esta):** voz de entrada (mantener para hablar) y salida (TTS del sistema), respuestas más rápidas. Sin clonar voces de personajes ni actores de DE.
 - **Etapa 3:** modo Lotus, atajos rápidos (Baro, fisuras, incursión, ciclos) y avisos de alertas/invasiones interesantes.

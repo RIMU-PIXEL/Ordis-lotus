@@ -6,7 +6,7 @@ import org.json.JSONObject
 /** Consulta la wiki oficial de Warframe (MediaWiki API). */
 object WikiClient {
     private const val API = "https://wiki.warframe.com/api.php"
-    private const val MAX_CHARS_PER_PAGE = 3500
+    private const val MAX_CHARS_PER_PAGE = 2500
 
     data class Page(val title: String, val text: String)
 
@@ -30,11 +30,11 @@ object WikiClient {
     }
 
     /** Intenta un extracto en texto plano; si la wiki no tiene TextExtracts, usa el wikitext. */
-    fun fetchPage(title: String): Page? {
+    fun fetchPage(title: String, maxChars: Int = MAX_CHARS_PER_PAGE): Page? {
         val extract = runCatching { fetchExtract(title) }.getOrNull()
         val text = if (!extract.isNullOrBlank()) extract else runCatching { fetchWikitext(title) }.getOrNull()
         if (text.isNullOrBlank()) return null
-        return Page(title, cleanup(text).take(MAX_CHARS_PER_PAGE))
+        return Page(title, cleanup(text).take(maxChars))
     }
 
     private fun fetchExtract(title: String): String? {

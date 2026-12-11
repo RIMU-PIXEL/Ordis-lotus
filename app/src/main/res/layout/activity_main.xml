@@ -83,6 +83,19 @@
             android:layout_height="wrap_content"
             android:textColor="@color/ordis_text" />
 
+        <TextView
+            android:id="@+id/txtMicStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:textColor="@color/ordis_text" />
+
+        <Button
+            android:id="@+id/btnMic"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Dar permiso de micrófono" />
+
         <Button
             android:id="@+id/btnBubble"
             android:layout_width="match_parent"
@@ -94,7 +107,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="24dp"
-            android:text="Etapa 1 · Ordis no está afiliado a Digital Extremes. Datos: wiki.warframe.com y warframestat.us."
+            android:text="Etapa 2 · Ordis no está afiliado a Digital Extremes. Datos: wiki.warframe.com y warframestat.us."
             android:textColor="#88E6F4F7"
             android:textSize="12sp" />
     </LinearLayout>

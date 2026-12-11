@@ -8,7 +8,7 @@ import java.text.Normalizer
 object WorldStateClient {
     private const val URL_ES = "https://api.warframestat.us/pc/?language=es"
     private const val URL_DEFAULT = "https://api.warframestat.us/pc/"
-    private const val MAX_CHARS = 6000
+    private const val MAX_CHARS = 4000
 
     /** Palabras clave (sin tildes, en minúscula) -> claves del JSON de warframestat. */
     private val TOPICS: List<Pair<List<String>, List<String>>> = listOf(

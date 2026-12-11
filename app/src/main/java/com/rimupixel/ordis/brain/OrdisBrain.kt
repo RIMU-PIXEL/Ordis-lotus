@@ -2,9 +2,11 @@ package com.rimupixel.ordis.brain
 
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import java.io.IOException
-import java.text.Normalizer
 
 /**
  * Cerebro de Ordis: junta contexto de la wiki y del estado del mundo, y le pregunta a Gemini.
@@ -27,15 +29,8 @@ class OrdisBrain(private val apiKeyProvider: () -> String, private val modelProv
             Si el dato no está en el contexto, decilo claramente ("Ordis no encuentra eso en sus bancos de datos, Operador") y, si sirve,
             dá una orientación general marcándola como aproximada. Los nombres de ítems pueden quedar en inglés como en el juego.
             Los tiempos del estado del mundo son relativos al momento de la consulta.
+            Sé breve (idealmente menos de 120 palabras): tus respuestas se leen en voz alta mientras el Operador juega. No uses emojis ni tablas.
         """.trimIndent()
-
-        private val STOPWORDS = setOf(
-            "el", "la", "los", "las", "un", "una", "unos", "unas", "de", "del", "al", "a", "en", "y", "o", "que", "qué",
-            "como", "cómo", "donde", "dónde", "cual", "cuál", "cuales", "cuáles", "es", "son", "para", "por", "con", "sin",
-            "me", "mi", "mis", "te", "tu", "tus", "se", "lo", "le", "les", "su", "sus", "hay", "esta", "está", "este",
-            "ese", "esa", "mejor", "conviene", "consigo", "conseguir", "farmear", "farmeo", "build", "armar", "decime",
-            "ordis", "operador", "quiero", "puedo", "tengo", "necesito", "sobre", "hola", "cuando", "cuándo", "más", "mas"
-        )
     }
 
     /** Pregunta principal. Siempre devuelve un texto apto para mostrar en el chat. */
@@ -45,40 +40,19 @@ class OrdisBrain(private val apiKeyProvider: () -> String, private val modelProv
             return@withContext "Operador... Ordis no tiene una API key de Gemini. Abrí la app Ordis, pegá tu key (es gratis en aistudio.google.com) y tocá Guardar."
         }
         val gemini = GeminiClient(key, modelProvider())
-
-        val context = StringBuilder()
-
-        // (a) Wiki
-        try {
-            val terms = englishSearchTerms(gemini, question)
-            var titles = WikiClient.search(terms)
-            if (titles.isEmpty()) titles = WikiClient.search(fallbackTerms(question))
-            for (t in titles.take(2)) {
-                WikiClient.fetchPage(t)?.let { p ->
-                    context.append("### Wiki: ").append(p.title).append('\n').append(p.text).append("\n\n")
-                }
-            }
-        } catch (e: Exception) {
-            Log.w(TAG, "wiki falló", e)
-            context.append("(No se pudo consultar la wiki en este momento.)\n\n")
-        }
-
-        // (b) Estado del mundo en vivo
         val liveKeys = WorldStateClient.relevantKeys(question)
-        if (liveKeys.isNotEmpty()) {
-            try {
-                WorldStateClient.fetchSummary(liveKeys)?.let {
-                    context.append("### Estado del mundo (PC, en vivo)\n").append(it).append("\n\n")
-                }
-            } catch (e: Exception) {
-                Log.w(TAG, "worldstate falló", e)
-                context.append("(No se pudo consultar el estado del mundo en vivo.)\n\n")
-            }
+
+        // Wiki y estado del mundo en paralelo.
+        val (wiki, live) = coroutineScope {
+            val w = async { wikiContext(gemini, question, allowTranslate = liveKeys.isEmpty()) }
+            val l = async { liveContext(liveKeys) }
+            w.await() to l.await()
         }
+        val context = wiki + live
 
         val userText = buildString {
             append("CONTEXTO:\n")
-            append(if (context.isBlank()) "(sin contexto encontrado)\n" else context.toString())
+            append(if (context.isBlank()) "(sin contexto encontrado)\n" else context)
             append("\nPREGUNTA DEL OPERADOR:\n").append(question)
         }
 
@@ -100,6 +74,46 @@ class OrdisBrain(private val apiKeyProvider: () -> String, private val modelProv
         }
     }
 
+    /**
+     * Busca en la wiki con las palabras del Operador (+ glosario). Sólo si no aparece nada,
+     * y la pregunta no es de datos en vivo, pide a Gemini una traducción con timeout corto.
+     */
+    private suspend fun wikiContext(gemini: GeminiClient, question: String, allowTranslate: Boolean): String {
+        return try {
+            val q = SearchTerms.build(question)
+            if (q.full.isBlank()) return ""
+            var titles = WikiClient.search(q.full)
+            if (titles.isEmpty() && q.glossary.isNotBlank() && q.glossary != q.full) {
+                titles = WikiClient.search(q.glossary)
+            }
+            if (titles.isEmpty() && allowTranslate) {
+                val t = englishSearchTerms(gemini, question)
+                if (t.isNotBlank() && !t.equals(q.full, ignoreCase = true)) titles = WikiClient.search(t)
+            }
+            val pages = coroutineScope {
+                titles.take(2).mapIndexed { i, t ->
+                    async { runCatching { WikiClient.fetchPage(t, if (i == 0) 2500 else 1200) }.getOrNull() }
+                }.awaitAll()
+            }.filterNotNull()
+            buildString {
+                for (p in pages) append("### Wiki: ").append(p.title).append('\n').append(p.text).append("\n\n")
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "wiki falló", e)
+            "(No se pudo consultar la wiki en este momento.)\n\n"
+        }
+    }
+
+    private fun liveContext(keys: Set<String>): String {
+        if (keys.isEmpty()) return ""
+        return try {
+            WorldStateClient.fetchSummary(keys)?.let { "### Estado del mundo (PC, en vivo)\n$it\n\n" }.orEmpty()
+        } catch (e: Exception) {
+            Log.w(TAG, "worldstate falló", e)
+            "(No se pudo consultar el estado del mundo en vivo.)\n\n"
+        }
+    }
+
     fun reset() = history.clear()
 
     private fun remember(t: GeminiClient.Turn) {
@@ -107,7 +121,7 @@ class OrdisBrain(private val apiKeyProvider: () -> String, private val modelProv
         while (history.size > maxHistoryTurns) history.removeFirst()
     }
 
-    /** La wiki está en inglés: pedimos a Gemini 2-5 términos de búsqueda en inglés. */
+    /** Respaldo: pedimos a Gemini 2-5 términos de búsqueda en inglés (timeout corto). */
     private fun englishSearchTerms(gemini: GeminiClient, question: String): String {
         return try {
             gemini.generate(
@@ -117,21 +131,13 @@ class OrdisBrain(private val apiKeyProvider: () -> String, private val modelProv
                 listOf(GeminiClient.Turn("user", question)),
                 temperature = 0.0,
                 maxOutputTokens = 512,
+                timeoutMs = 5000,
             ).lines().first().trim().trim('"', '\'', '.')
         } catch (e: Exception) {
-            fallbackTerms(question)
+            Log.w(TAG, "traducción falló", e)
+            ""
         }
     }
-
-    private fun fallbackTerms(question: String): String {
-        val words = question.split(Regex("[^\\p{L}\\p{N}']+"))
-            .filter { it.isNotBlank() }
-            .filter { w -> stripAccents(w.lowercase()) !in STOPWORDS.map { stripAccents(it) } }
-        return words.take(5).joinToString(" ")
-    }
-
-    private fun stripAccents(s: String) =
-        Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
 
     private fun friendlyGeminiError(e: GeminiClient.GeminiException): String = when {
         e.code == 400 && (e.message?.contains("API key", ignoreCase = true) == true ||

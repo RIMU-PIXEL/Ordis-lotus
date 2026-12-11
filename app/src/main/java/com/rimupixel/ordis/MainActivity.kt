@@ -22,6 +22,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var txtKeyStatus: TextView
     private lateinit var btnOverlay: Button
     private lateinit var btnBubble: Button
+    private lateinit var btnMic: Button
+    private lateinit var txtMicStatus: TextView
     private lateinit var editApiKey: EditText
     private lateinit var editModel: EditText
 
@@ -33,6 +35,8 @@ class MainActivity : AppCompatActivity() {
         txtKeyStatus = findViewById(R.id.txtKeyStatus)
         btnOverlay = findViewById(R.id.btnOverlay)
         btnBubble = findViewById(R.id.btnBubble)
+        btnMic = findViewById(R.id.btnMic)
+        txtMicStatus = findViewById(R.id.txtMicStatus)
         editApiKey = findViewById(R.id.editApiKey)
         editModel = findViewById(R.id.editModel)
 
@@ -76,12 +80,32 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        requestNotificationPermissionIfNeeded()
+        btnMic.setOnClickListener {
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), REQ_MIC)
+        }
+
+        requestStartupPermissions()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_MIC && !hasMic() &&
+            !ActivityCompat.shouldShowRequestPermissionRationale(this, Manifest.permission.RECORD_AUDIO)
+        ) {
+            // Denegado "para siempre": abrimos los ajustes de la app.
+            Toast.makeText(this, "Activá «Micrófono» en Permisos.", Toast.LENGTH_LONG).show()
+            runCatching {
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+            }
+        }
+        refreshUi()
+        refreshServiceMicType()
     }
 
     override fun onResume() {
         super.onResume()
         refreshUi()
+        refreshServiceMicType()
     }
 
     private fun refreshUi() {
@@ -96,13 +120,35 @@ class MainActivity : AppCompatActivity() {
             "✖ Todavía no guardaste una API key"
         }
         btnBubble.text = if (BubbleService.isRunning) "Detener burbuja" else "Iniciar burbuja"
+
+        val micOk = hasMic()
+        txtMicStatus.text = if (micOk) "✔ Permiso de micrófono concedido (voz)" else "✖ Falta el permiso de micrófono (para hablarle a Ordis)"
+        btnMic.isEnabled = !micOk
     }
 
-    private fun requestNotificationPermissionIfNeeded() {
+    private fun hasMic() =
+        ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+    /**
+     * En Android 14 el servicio sólo puede sumar el tipo "microphone" con la app en primer plano.
+     * Si la burbuja ya estaba corriendo sin ese tipo, la "re-arrancamos" ahora (no se pierde el chat).
+     */
+    private fun refreshServiceMicType() {
+        if (Build.VERSION.SDK_INT >= 34 && BubbleService.isRunning && !BubbleService.hasMicType && hasMic()) {
+            runCatching { ContextCompat.startForegroundService(this, Intent(this, BubbleService::class.java)) }
+        }
+    }
+
+    private fun requestStartupPermissions() {
+        val needed = mutableListOf<String>()
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 42)
-        }
+        ) needed.add(Manifest.permission.POST_NOTIFICATIONS)
+        if (!hasMic()) needed.add(Manifest.permission.RECORD_AUDIO)
+        if (needed.isNotEmpty()) ActivityCompat.requestPermissions(this, needed.toTypedArray(), 42)
+    }
+
+    companion object {
+        private const val REQ_MIC = 43
     }
 }
