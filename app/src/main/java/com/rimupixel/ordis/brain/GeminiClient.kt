@@ -1,6 +1,5 @@
 package com.rimupixel.ordis.brain
 
-import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -13,12 +12,20 @@ class GeminiClient(private val apiKey: String, model: String = DEFAULT_MODEL) {
 
     companion object {
         /** Cambiá acá el modelo por defecto (también se puede sobrescribir desde la app). */
-        const val DEFAULT_MODEL = "gemini-2.0-flash"
+        const val DEFAULT_MODEL = "gemini-flash-latest"
+        private val MODEL_RE = Regex("^[a-z0-9][a-z0-9.\\-]*$")
+        /** Modelo descubierto automáticamente cuando el configurado da 404. */
+        @Volatile private var discovered: String? = null
+
+        fun sanitize(raw: String): String {
+            val m = raw.trim().lowercase().removePrefix("models/")
+            return if (m.isNotEmpty() && MODEL_RE.matches(m)) m else DEFAULT_MODEL
+        }
         private const val BASE = "https://generativelanguage.googleapis.com/v1beta/models/"
         private val JSON_TYPE = "application/json; charset=utf-8".toMediaType()
     }
 
-    private val modelName = model.ifBlank { DEFAULT_MODEL }
+    private var modelName = discovered ?: sanitize(model)
 
     class GeminiException(val code: Int, message: String) : IOException(message)
 
@@ -28,7 +35,7 @@ class GeminiClient(private val apiKey: String, model: String = DEFAULT_MODEL) {
         systemInstruction: String,
         turns: List<Turn>,
         temperature: Double = 0.7,
-        maxOutputTokens: Int = 900,
+        maxOutputTokens: Int = 4096,
     ): String {
         val contents = JSONArray()
         for (t in turns) {
@@ -46,12 +53,50 @@ class GeminiClient(private val apiKey: String, model: String = DEFAULT_MODEL) {
                 JSONObject().put("temperature", temperature).put("maxOutputTokens", maxOutputTokens)
             )
 
-        val url = (BASE + modelName + ":generateContent").toHttpUrl().newBuilder()
-            .addQueryParameter("key", apiKey)
-            .build()
+        return try {
+            call(body)
+        } catch (e: GeminiException) {
+            if (e.code != 404) throw e
+            val alt = discoverModel() ?: throw e
+            discovered = alt
+            modelName = alt
+            call(body)
+        }
+    }
+
+    /** Busca en ListModels un modelo flash estable que soporte generateContent. */
+    private fun discoverModel(): String? {
         val req = Request.Builder()
-            .url(url)
+            .url("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200")
             .header("User-Agent", Http.USER_AGENT)
+            .header("x-goog-api-key", apiKey)
+            .get().build()
+        val names = mutableListOf<String>()
+        runCatching {
+            Http.client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return null
+                val arr = JSONObject(resp.body?.string().orEmpty()).optJSONArray("models") ?: return null
+                for (i in 0 until arr.length()) {
+                    val m = arr.optJSONObject(i) ?: continue
+                    val methods = m.optJSONArray("supportedGenerationMethods")?.toString().orEmpty()
+                    if (!methods.contains("generateContent")) continue
+                    names.add(m.optString("name").removePrefix("models/"))
+                }
+            }
+        }
+        val bad = listOf("image", "tts", "live", "audio", "embedding", "thinking", "exp")
+        val flash = names.filter { it.contains("flash") && bad.none { b -> it.contains(b) } }
+        return flash.firstOrNull { it == "gemini-flash-latest" }
+            ?: flash.filter { !it.contains("lite") && !it.contains("preview") }.maxOrNull()
+            ?: flash.maxOrNull()
+            ?: names.firstOrNull { it.startsWith("gemini") }
+    }
+
+    private fun call(body: JSONObject): String {
+        val req = Request.Builder()
+            .url(BASE + modelName + ":generateContent")
+            .header("User-Agent", Http.USER_AGENT)
+            .header("x-goog-api-key", apiKey)
             .post(body.toString().toRequestBody(JSON_TYPE))
             .build()
 

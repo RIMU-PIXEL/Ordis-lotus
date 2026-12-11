@@ -303,6 +303,12 @@ class BubbleService : Service() {
             }
         })
         header.addView(Button(this).apply {
+            text = "Apagar"
+            isAllCaps = false
+            textSize = 12f
+            setOnClickListener { stopSelf() }
+        })
+        header.addView(Button(this).apply {
             text = "✕"
             textSize = 14f
             setOnClickListener { hidePanel() }

@@ -32,7 +32,7 @@ Requiere Android 8.0 (API 26) o superior.
 
 La key queda guardada solo en tu teléfono (no se sube a ningún lado salvo a la API de Google al preguntar). El plan gratuito tiene límites por minuto y por día; si los pasás, Ordis te avisa.
 
-Si Google retira el modelo por defecto (`gemini-2.0-flash`), escribí otro nombre de modelo en el campo «Modelo» de la app (por ejemplo, el `flash` más nuevo que figure en AI Studio).
+El modelo por defecto es `gemini-flash-latest`. Si Google lo retira, la app busca sola otro modelo flash disponible para tu clave. Dejá el campo «Modelo» vacío salvo que quieras forzar uno (ej. `gemini-2.5-flash`).
 
 ## Permisos
 

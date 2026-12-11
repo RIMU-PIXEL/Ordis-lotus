@@ -19,6 +19,12 @@ object Prefs {
         ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(KEY_MODEL, "")?.trim().orEmpty()
 
     fun setModel(ctx: Context, value: String) {
-        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(KEY_MODEL, value.trim()).apply()
+        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(KEY_MODEL, cleanModel(value)).apply()
+    }
+
+    /** Sólo guarda nombres de modelo válidos (ej. gemini-flash-latest); cualquier otra cosa queda vacía. */
+    private fun cleanModel(value: String): String {
+        val m = value.trim().lowercase().removePrefix("models/")
+        return if (Regex("^gemini[a-z0-9.\\-]*$").matches(m)) m else ""
     }
 }

@@ -116,7 +116,7 @@ class OrdisBrain(private val apiKeyProvider: () -> String, private val modelProv
                     "Reply with ONLY the query, 2 to 5 words, no quotes.",
                 listOf(GeminiClient.Turn("user", question)),
                 temperature = 0.0,
-                maxOutputTokens = 24,
+                maxOutputTokens = 512,
             ).lines().first().trim().trim('"', '\'', '.')
         } catch (e: Exception) {
             fallbackTerms(question)
