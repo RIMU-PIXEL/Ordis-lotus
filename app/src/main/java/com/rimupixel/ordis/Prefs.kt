@@ -1,0 +1,24 @@
+package com.rimupixel.ordis
+
+import android.content.Context
+
+/** Preferencias locales. La API key vive sólo en el teléfono (SharedPreferences privadas). */
+object Prefs {
+    private const val FILE = "ordis_prefs"
+    private const val KEY_API = "gemini_api_key"
+    private const val KEY_MODEL = "gemini_model"
+
+    fun apiKey(ctx: Context): String =
+        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(KEY_API, "")?.trim().orEmpty()
+
+    fun setApiKey(ctx: Context, value: String) {
+        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(KEY_API, value.trim()).apply()
+    }
+
+    fun model(ctx: Context): String =
+        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(KEY_MODEL, "")?.trim().orEmpty()
+
+    fun setModel(ctx: Context, value: String) {
+        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(KEY_MODEL, value.trim()).apply()
+    }
+}

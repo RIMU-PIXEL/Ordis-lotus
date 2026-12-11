@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Anillo exterior -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FF3FD0E0"
+        android:strokeWidth="3"
+        android:pathData="M54,30 A24,24 0 1,1 53.99,30 Z" />
+    <!-- Triángulo dorado (cefalón) -->
+    <path
+        android:fillColor="#FFD4AF37"
+        android:pathData="M54,38 L68,62 L40,62 Z" />
+    <!-- Ojo -->
+    <path
+        android:fillColor="#FF3FD0E0"
+        android:pathData="M54,49 A5,5 0 1,1 53.99,49 Z" />
+</vector>

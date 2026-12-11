@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ordis_bg">#FF0D1B2A</color>
+    <color name="ordis_panel">#F2101E2E</color>
+    <color name="ordis_accent">#FF3FD0E0</color>
+    <color name="ordis_gold">#FFD4AF37</color>
+    <color name="ordis_text">#FFE6F4F7</color>
+    <color name="ic_launcher_background">#FF0D1B2A</color>
+</resources>

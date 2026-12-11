@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Ordis" parent="Theme.MaterialComponents.DayNight.DarkActionBar">
+        <item name="colorPrimary">@color/ordis_accent</item>
+        <item name="colorPrimaryVariant">@color/ordis_bg</item>
+        <item name="colorOnPrimary">#FF000000</item>
+        <item name="colorSecondary">@color/ordis_gold</item>
+        <item name="colorOnSecondary">#FF000000</item>
+    </style>
+</resources>
