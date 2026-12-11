@@ -96,6 +96,84 @@
             android:layout_height="wrap_content"
             android:text="Dar permiso de micrófono" />
 
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:text="Voz de Ordis"
+            android:textColor="@color/ordis_gold"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+
+        <Spinner
+            android:id="@+id/spinnerVoice"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:minHeight="48dp" />
+
+        <TextView
+            android:id="@+id/txtVoiceStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textColor="#AAE6F4F7"
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/txtRate"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:textColor="@color/ordis_text" />
+
+        <SeekBar
+            android:id="@+id/seekRate"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:max="80" />
+
+        <TextView
+            android:id="@+id/txtPitch"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:textColor="@color/ordis_text" />
+
+        <SeekBar
+            android:id="@+id/seekPitch"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:max="80" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btnTestVoice"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Probar" />
+
+            <Button
+                android:id="@+id/btnResetVoice"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Restablecer" />
+        </LinearLayout>
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="¿Pocas voces? Instalá más en Ajustes → Sistema → Idiomas → Texto a voz (Google) → Instalar datos de voz → Español. Después volvé a abrir Ordis."
+            android:textColor="#AAE6F4F7"
+            android:textSize="12sp" />
+
         <Button
             android:id="@+id/btnBubble"
             android:layout_width="match_parent"
@@ -107,7 +185,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="24dp"
-            android:text="Etapa 2 · Ordis no está afiliado a Digital Extremes. Datos: wiki.warframe.com y warframestat.us."
+            android:text="v0.2.1 · Ordis no está afiliado a Digital Extremes. Datos: wiki.warframe.com y warframestat.us."
             android:textColor="#88E6F4F7"
             android:textSize="12sp" />
     </LinearLayout>

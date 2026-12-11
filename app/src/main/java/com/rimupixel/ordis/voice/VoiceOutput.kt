@@ -2,44 +2,82 @@ package com.rimupixel.ordis.voice
 
 import android.content.Context
 import android.speech.tts.TextToSpeech
+import android.speech.tts.Voice
 import android.util.Log
 import com.rimupixel.ordis.OrdisText
+import com.rimupixel.ordis.Prefs
 import java.util.Locale
 
 /**
  * Voz de Ordis con el TextToSpeech del sistema (sin clonar ninguna voz).
- * Español rioplatense si está instalado; si no, español de España o cualquier español.
+ * Usa la voz elegida en la app; si no hay, intenta una voz masculina de Google en español;
+ * si tampoco, el idioma es-AR → es-US → es-ES. Velocidad y tono salen de Prefs en cada lectura.
  */
-class VoiceOutput(context: Context) {
+class VoiceOutput(context: Context, private val onReady: ((VoiceOutput) -> Unit)? = null) {
 
+    private val appCtx = context.applicationContext
     private var ready = false
     private var pending: String? = null
-    private val tts: TextToSpeech = TextToSpeech(context.applicationContext) { status ->
+    /** Nombre de la voz aplicada ahora, para no llamar setVoice en cada lectura. */
+    private var appliedVoice: String? = null
+    private var appliedPref: String? = null
+
+    private val tts: TextToSpeech = TextToSpeech(appCtx) { status ->
         if (status == TextToSpeech.SUCCESS) {
-            configure()
             ready = true
+            applySettings()
             pending?.let { speak(it) }
             pending = null
+            runCatching { onReady?.invoke(this) }
         } else {
             Log.w(TAG, "TTS no disponible (status=$status)")
         }
     }
 
-    private fun configure() {
+    val isReady: Boolean get() = ready
+
+    /** Voces en español instaladas y usables, ordenadas (locales primero). */
+    fun spanishVoices(): List<Voice> {
+        if (!ready) return emptyList()
+        val all = runCatching { tts.voices?.toList() }.getOrNull().orEmpty()
+        return all.filter { isSpanish(it) && isInstalled(it) }
+            .sortedWith(compareBy<Voice>({ it.isNetworkConnectionRequired }, { it.locale.toString() }, { it.name }))
+    }
+
+    /** Aplica voz, velocidad y tono guardados. Se llama antes de cada lectura (cambios "en vivo"). */
+    private fun applySettings() {
+        if (!ready) return
+        val pref = Prefs.voiceName(appCtx)
+        if (pref != appliedPref || appliedVoice == null) {
+            appliedPref = pref
+            val voices = spanishVoices()
+            val target = voices.firstOrNull { it.name == pref } ?: pickDefault(voices)
+            val ok = target != null && runCatching { tts.setVoice(target) == TextToSpeech.SUCCESS }.getOrDefault(false)
+            if (ok) {
+                appliedVoice = target!!.name
+            } else {
+                fallbackLanguage()
+                appliedVoice = runCatching { tts.voice?.name }.getOrNull() ?: "default"
+            }
+        }
+        runCatching { tts.setSpeechRate(Prefs.speechRate(appCtx)) }
+        runCatching { tts.setPitch(Prefs.pitch(appCtx)) }
+    }
+
+    private fun fallbackLanguage() {
         val candidates = listOf(Locale("es", "AR"), Locale("es", "US"), Locale("es", "ES"), Locale("es"))
         val chosen = candidates.firstOrNull {
             runCatching { tts.isLanguageAvailable(it) >= TextToSpeech.LANG_AVAILABLE }.getOrDefault(false)
         }
         if (chosen != null) runCatching { tts.setLanguage(chosen) }
-        tts.setPitch(1.15f)
-        tts.setSpeechRate(1.05f)
     }
 
-    /** Lee el texto (limpio de markdown, asteriscos y emojis). Corta lo que se estaba leyendo. */
+    /** Lee el texto (limpio de markdown, emojis y con pronunciación corregida). Corta lo que se estaba leyendo. */
     fun speak(raw: String) {
-        val text = OrdisText.forSpeech(raw)
+        if (!ready) { pending = raw; return }
+        val text = Pronunciation.forTts(OrdisText.forSpeech(raw))
         if (text.isBlank()) return
-        if (!ready) { pending = text; return }
+        applySettings()
         val max = runCatching { TextToSpeech.getMaxSpeechInputLength() }.getOrDefault(4000).coerceAtMost(3900)
         val chunks = chunk(text, max)
         chunks.forEachIndexed { i, c ->
@@ -70,5 +108,53 @@ class VoiceOutput(context: Context) {
         return out
     }
 
-    companion object { private const val TAG = "OrdisVoice" }
+    companion object {
+        private const val TAG = "OrdisVoice"
+
+        /** Prefijos de voces de Google que suelen ser masculinas (heurística, puede variar por versión). */
+        private val LIKELY_MALE = listOf("es-us-x-esd", "es-es-x-eed", "es-es-x-eef")
+        /** Suelen ser femeninas: se dejan para el final. */
+        private val LIKELY_FEMALE = listOf("es-us-x-esc", "es-us-x-esf", "es-es-x-eea", "es-es-x-eec")
+
+        fun isSpanish(v: Voice): Boolean {
+            val lang = v.locale?.language?.lowercase().orEmpty()
+            return lang == "es" || lang == "spa"
+        }
+
+        fun isInstalled(v: Voice): Boolean {
+            val f = runCatching { v.features }.getOrNull().orEmpty()
+            return TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in f
+        }
+
+        /** Voz automática: masculina conocida (local antes que online), si no "male" en el nombre, si no ninguna. */
+        fun pickDefault(voices: List<Voice>): Voice? {
+            for (prefix in LIKELY_MALE) {
+                val matches = voices.filter { it.name.lowercase().startsWith(prefix) }
+                (matches.firstOrNull { !it.isNetworkConnectionRequired } ?: matches.firstOrNull())?.let { return it }
+            }
+            val named = voices.filter {
+                val n = it.name.lowercase()
+                n.contains("male") && !n.contains("female")
+            }
+            (named.firstOrNull { !it.isNetworkConnectionRequired } ?: named.firstOrNull())?.let { return it }
+            return null
+        }
+
+        fun likelyGender(v: Voice): String? {
+            val n = v.name.lowercase()
+            return when {
+                LIKELY_MALE.any { n.startsWith(it) } || (n.contains("male") && !n.contains("female")) -> "masculina"
+                LIKELY_FEMALE.any { n.startsWith(it) } || n.contains("female") -> "femenina"
+                else -> null
+            }
+        }
+
+        /** Etiqueta amigable: "español (Estados Unidos) · es-us-x-esd-local · masculina (online)". */
+        fun label(v: Voice): String {
+            val loc = v.locale.getDisplayName(Locale("es")).ifBlank { v.locale.toString() }
+            val g = likelyGender(v)?.let { " · probable $it" }.orEmpty()
+            val online = if (v.isNetworkConnectionRequired) " (online)" else ""
+            return "$loc · ${v.name}$g$online"
+        }
+    }
 }

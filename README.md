@@ -4,7 +4,7 @@
 
 > Proyecto de fans, sin afiliación con Digital Extremes. Warframe y Ordis son marcas de Digital Extremes.
 
-## Qué hace (Etapa 2)
+## Qué hace (Etapa 2 · v0.2.1)
 
 - **Burbuja flotante** que se dibuja encima de cualquier app (incluido el juego). La arrastrás y se pega al borde.
 - **Panel de chat** compacto: tocás la burbuja, escribís la pregunta y Ordis contesta. Se cierra con ✕, con Atrás o tocando de nuevo la burbuja.
@@ -18,6 +18,10 @@
   - **Hablale:** mantené apretado 🎤 al lado de «Enviar», hablá y soltá; la pregunta se envía sola. Con un toque corto queda escuchando hasta que tocás 🎤 otra vez. Usa el reconocimiento de voz de Android (es-AR, o es-ES si no está).
   - **Ordis te contesta en voz alta** con el TTS del teléfono (tono un poco más agudo, sin clonar ninguna voz de DE). Botón «🔊 Voz» en el panel para activarla o silenciarla (queda guardado). Se calla al tocar 🎤, Limpiar, ✕ o Apagar.
   - En el chat las líneas *glitch* se ven en cursiva, sin asteriscos.
+  - **Elegí la voz (v0.2.1):** en la app, sección «Voz de Ordis», hay una lista con todas las voces en español instaladas (las que necesitan internet dicen «(online)»). Elegí una y tocá **Probar**. Si no elegís ninguna, Ordis intenta usar una voz masculina de Google (se estima por el nombre de la voz, puede fallar según el teléfono).
+  - **Velocidad y Tono:** dos barras (0.7 a 1.5, por defecto 1.0). Se guardan y se aplican en la próxima respuesta, sin reiniciar la burbuja. «Restablecer» vuelve todo a la voz automática y 1.0.
+  - **Mejor pronunciación:** antes de leer, Ordis limpia el texto (sólo para la voz, el chat no cambia): junta los tartamudeos («S-sssiistemas» → «sistemas»), lee las MAYÚSCULAS como palabras normales, saca símbolos (#, /, |, ~…), lee «x2» como «por dos» y «%» como «por ciento», y usa un diccionario de nombres de Warframe (Grineer, Tenno, Orokin, Kuva, Steel Path, Prime…) escritos para que el TTS en español los diga bien. El diccionario está en `voice/Pronunciation.kt` y es fácil de ampliar.
+  - Para más voces: **Ajustes → Sistema → Idiomas → Texto a voz (Google) → Instalar datos de voz → Español**, y después volvé a abrir Ordis.
 
 ## Instalación
 

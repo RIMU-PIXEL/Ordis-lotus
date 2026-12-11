@@ -7,14 +7,21 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.view.View
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
+import android.widget.SeekBar
+import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import com.rimupixel.ordis.brain.GeminiClient
+import com.rimupixel.ordis.voice.VoiceOutput
+import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
 
@@ -26,6 +33,16 @@ class MainActivity : AppCompatActivity() {
     private lateinit var txtMicStatus: TextView
     private lateinit var editApiKey: EditText
     private lateinit var editModel: EditText
+    private lateinit var spinnerVoice: Spinner
+    private lateinit var txtVoiceStatus: TextView
+    private lateinit var seekRate: SeekBar
+    private lateinit var seekPitch: SeekBar
+    private lateinit var txtRate: TextView
+    private lateinit var txtPitch: TextView
+    private var voice: VoiceOutput? = null
+    /** Nombres de voz en el mismo orden que el spinner ("" = automática). */
+    private var voiceNames: List<String> = listOf("")
+    private var voicesLoaded = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -84,8 +101,111 @@ class MainActivity : AppCompatActivity() {
             ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), REQ_MIC)
         }
 
+        setupVoiceSection()
         requestStartupPermissions()
     }
+
+    override fun onDestroy() {
+        voice?.shutdown()
+        voice = null
+        super.onDestroy()
+    }
+
+    // ---- Voz de Ordis ----
+
+    private fun setupVoiceSection() {
+        spinnerVoice = findViewById(R.id.spinnerVoice)
+        txtVoiceStatus = findViewById(R.id.txtVoiceStatus)
+        seekRate = findViewById(R.id.seekRate)
+        seekPitch = findViewById(R.id.seekPitch)
+        txtRate = findViewById(R.id.txtRate)
+        txtPitch = findViewById(R.id.txtPitch)
+
+        txtVoiceStatus.text = "Cargando voces del teléfono…"
+        setVoiceItems(listOf(AUTO_LABEL), listOf(""))
+
+        seekRate.progress = toProgress(Prefs.speechRate(this))
+        seekPitch.progress = toProgress(Prefs.pitch(this))
+        updateSliderLabels()
+        val listener = object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
+                if (!fromUser) { updateSliderLabels(); return }
+                if (bar === seekRate) Prefs.setSpeechRate(this@MainActivity, fromProgress(progress))
+                else Prefs.setPitch(this@MainActivity, fromProgress(progress))
+                updateSliderLabels()
+            }
+            override fun onStartTrackingTouch(bar: SeekBar) {}
+            override fun onStopTrackingTouch(bar: SeekBar) {}
+        }
+        seekRate.setOnSeekBarChangeListener(listener)
+        seekPitch.setOnSeekBarChangeListener(listener)
+
+        findViewById<Button>(R.id.btnTestVoice).setOnClickListener {
+            val v = voice
+            if (v == null || !v.isReady) {
+                Toast.makeText(this, "El texto a voz del teléfono todavía no está listo.", Toast.LENGTH_SHORT).show()
+            } else v.speak(SAMPLE_LINE)
+        }
+        findViewById<Button>(R.id.btnResetVoice).setOnClickListener {
+            Prefs.setSpeechRate(this, Prefs.RATE_DEFAULT)
+            Prefs.setPitch(this, Prefs.PITCH_DEFAULT)
+            seekRate.progress = toProgress(Prefs.RATE_DEFAULT)
+            seekPitch.progress = toProgress(Prefs.PITCH_DEFAULT)
+            Prefs.setVoiceName(this, "")
+            spinnerVoice.setSelection(0)
+            updateSliderLabels()
+        }
+
+        spinnerVoice.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (!voicesLoaded) return
+                val name = voiceNames.getOrNull(position) ?: ""
+                if (name != Prefs.voiceName(this@MainActivity)) Prefs.setVoiceName(this@MainActivity, name)
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+
+        voice = runCatching {
+            VoiceOutput(this) { v -> runOnUiThread { populateVoices(v) } }
+        }.getOrNull()
+        if (voice == null) txtVoiceStatus.text = "Este teléfono no tiene motor de texto a voz."
+    }
+
+    private fun populateVoices(v: VoiceOutput) {
+        if (isFinishing || isDestroyed) return
+        val voices = v.spanishVoices()
+        val auto = VoiceOutput.pickDefault(voices)
+        val labels = mutableListOf(
+            if (auto != null) "$AUTO_LABEL: ${VoiceOutput.label(auto)}" else "$AUTO_LABEL (predeterminada del teléfono)"
+        )
+        val names = mutableListOf("")
+        for (vc in voices) { labels.add(VoiceOutput.label(vc)); names.add(vc.name) }
+        setVoiceItems(labels, names)
+        val saved = Prefs.voiceName(this)
+        val idx = names.indexOf(saved)
+        spinnerVoice.setSelection(if (idx >= 0) idx else 0)
+        voicesLoaded = true
+        txtVoiceStatus.text = when {
+            voices.isEmpty() -> "No hay voces en español instaladas: se usa la voz por defecto del teléfono."
+            saved.isNotEmpty() && idx < 0 -> "La voz guardada ya no está instalada; se usa la automática."
+            else -> "${voices.size} voces en español. Elegí una y tocá «Probar». «Probable masculina» es una estimación por el nombre."
+        }
+    }
+
+    private fun setVoiceItems(labels: List<String>, names: List<String>) {
+        voiceNames = names
+        val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, labels)
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        spinnerVoice.adapter = adapter
+    }
+
+    private fun updateSliderLabels() {
+        txtRate.text = String.format(Locale.US, "Velocidad: %.2f", fromProgress(seekRate.progress))
+        txtPitch.text = String.format(Locale.US, "Tono: %.2f", fromProgress(seekPitch.progress))
+    }
+
+    private fun toProgress(value: Float): Int = Math.round((value - Prefs.TTS_MIN) * 100f).coerceIn(0, 80)
+    private fun fromProgress(p: Int): Float = Prefs.TTS_MIN + p / 100f
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
@@ -150,5 +270,7 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val REQ_MIC = 43
+        private const val AUTO_LABEL = "Automática"
+        private const val SAMPLE_LINE = "Operador, Ordis está listo. Todos los sistemas del Orbiter funcionan."
     }
 }
