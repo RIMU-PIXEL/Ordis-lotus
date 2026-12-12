@@ -19,6 +19,7 @@ import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.widget.SwitchCompat
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import com.rimupixel.ordis.voice.VoiceOutput
@@ -175,6 +176,32 @@ class MainActivity : AppCompatActivity() {
         seekRate.setOnSeekBarChangeListener(listener)
         seekPitch.setOnSeekBarChangeListener(listener)
 
+        // Efecto Ordis (robot): se aplica en la próxima lectura, también en «Probar».
+        val switchRobot = findViewById<SwitchCompat>(R.id.switchRobot)
+        val seekRobot = findViewById<SeekBar>(R.id.seekRobot)
+        val txtRobot = findViewById<TextView>(R.id.txtRobotIntensity)
+        fun robotLabel() {
+            txtRobot.text = "Intensidad: ${seekRobot.progress}"
+            seekRobot.isEnabled = switchRobot.isChecked
+            txtRobot.alpha = if (switchRobot.isChecked) 1f else 0.5f
+        }
+        switchRobot.isChecked = Prefs.robotEffect(this)
+        seekRobot.progress = Prefs.robotIntensity(this)
+        robotLabel()
+        switchRobot.setOnCheckedChangeListener { _, checked ->
+            Prefs.setRobotEffect(this, checked)
+            voice?.stop()
+            robotLabel()
+        }
+        seekRobot.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
+                if (fromUser) Prefs.setRobotIntensity(this@MainActivity, progress)
+                robotLabel()
+            }
+            override fun onStartTrackingTouch(bar: SeekBar) {}
+            override fun onStopTrackingTouch(bar: SeekBar) {}
+        })
+
         findViewById<Button>(R.id.btnTestVoice).setOnClickListener {
             val v = voice
             if (v == null || !v.isReady) {
@@ -188,6 +215,11 @@ class MainActivity : AppCompatActivity() {
             seekPitch.progress = toProgress(Prefs.PITCH_DEFAULT)
             Prefs.setVoiceName(this, "")
             spinnerVoice.setSelection(0)
+            Prefs.setRobotEffect(this, true)
+            Prefs.setRobotIntensity(this, Prefs.ROBOT_INTENSITY_DEFAULT)
+            switchRobot.isChecked = true
+            seekRobot.progress = Prefs.ROBOT_INTENSITY_DEFAULT
+            robotLabel()
             updateSliderLabels()
         }
 

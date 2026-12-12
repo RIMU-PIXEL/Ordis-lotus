@@ -14,6 +14,8 @@ object Prefs {
     private const val KEY_PITCH = "tts_pitch"
     private const val KEY_PRESET = "model_preset"
     private const val KEY_TIMINGS = "show_timings"
+    private const val KEY_ROBOT = "robot_effect"
+    private const val KEY_ROBOT_INTENSITY = "robot_intensity"
 
     const val PRESET_FAST = "fast"
     const val PRESET_BALANCED = "balanced"
@@ -23,6 +25,7 @@ object Prefs {
     const val PITCH_DEFAULT = 1.0f
     const val TTS_MIN = 0.7f
     const val TTS_MAX = 1.5f
+    const val ROBOT_INTENSITY_DEFAULT = 60
 
     fun apiKey(ctx: Context): String =
         ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(KEY_API, "")?.trim().orEmpty()
@@ -102,6 +105,22 @@ object Prefs {
 
     fun setPitch(ctx: Context, value: Float) {
         ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putFloat(KEY_PITCH, value.coerceIn(TTS_MIN, TTS_MAX)).apply()
+    }
+
+    /** «Efecto Ordis (robot)»: voz procesada como cefalón; por defecto sí. */
+    fun robotEffect(ctx: Context): Boolean =
+        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(KEY_ROBOT, true)
+
+    fun setRobotEffect(ctx: Context, value: Boolean) {
+        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean(KEY_ROBOT, value).apply()
+    }
+
+    /** Intensidad del efecto, 0 a 100 (por defecto 60). */
+    fun robotIntensity(ctx: Context): Int =
+        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).getInt(KEY_ROBOT_INTENSITY, ROBOT_INTENSITY_DEFAULT).coerceIn(0, 100)
+
+    fun setRobotIntensity(ctx: Context, value: Int) {
+        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putInt(KEY_ROBOT_INTENSITY, value.coerceIn(0, 100)).apply()
     }
 
     /** Sólo guarda nombres de modelo válidos (ej. gemini-flash-latest); cualquier otra cosa queda vacía. */

@@ -2,16 +2,21 @@ package com.rimupixel.ordis.voice
 
 import android.content.Context
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
 import android.util.Log
 import com.rimupixel.ordis.OrdisText
 import com.rimupixel.ordis.Prefs
 import java.util.Locale
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Voz de Ordis con el TextToSpeech del sistema (sin clonar ninguna voz).
  * Usa la voz elegida en la app; si no hay, intenta una voz masculina de Google en español;
  * si tampoco, el idioma es-AR → es-US → es-ES. Velocidad y tono salen de Prefs en cada lectura.
+ * Con «Efecto Ordis» activado (Prefs.robotEffect) cada oración pasa por [RobotSpeaker]
+ * (síntesis a WAV + DSP + AudioTrack); si eso falla, se usa speak() normal.
  */
 class VoiceOutput(context: Context, private val onReady: ((VoiceOutput) -> Unit)? = null) {
 
@@ -21,10 +26,15 @@ class VoiceOutput(context: Context, private val onReady: ((VoiceOutput) -> Unit)
     /** Nombre de la voz aplicada ahora, para no llamar setVoice en cada lectura. */
     private var appliedVoice: String? = null
     private var appliedPref: String? = null
+    /** Esperas de onDone por utteranceId (synthesizeToFile y speak de respaldo del modo robot). */
+    private val waiters = ConcurrentHashMap<String, CompletableFuture<Boolean>>()
+    @Volatile private var robot: RobotSpeaker? = null
 
     private val tts: TextToSpeech = TextToSpeech(appCtx) { status ->
         if (status == TextToSpeech.SUCCESS) {
             ready = true
+            installListener()
+            initRobot()
             applySettings()
             val p = pending
             pending = null
@@ -36,6 +46,39 @@ class VoiceOutput(context: Context, private val onReady: ((VoiceOutput) -> Unit)
     }
 
     val isReady: Boolean get() = ready
+
+    private fun installListener() {
+        runCatching {
+            tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) {}
+                override fun onDone(utteranceId: String?) { finish(utteranceId, true) }
+                @Deprecated("Deprecated in Java")
+                override fun onError(utteranceId: String?) { finish(utteranceId, false) }
+                override fun onError(utteranceId: String?, errorCode: Int) { finish(utteranceId, false) }
+                override fun onStop(utteranceId: String?, interrupted: Boolean) { finish(utteranceId, false) }
+            })
+        }
+    }
+
+    private fun initRobot() {
+        robot = runCatching { RobotSpeaker(appCtx, tts, waiters) }
+            .onFailure { Log.w(TAG, "Efecto Ordis no disponible", it) }.getOrNull()
+    }
+
+    private fun finish(id: String?, ok: Boolean) {
+        if (id != null) waiters[id]?.complete(ok)
+    }
+
+    /** El modo robot se decide en cada lectura (el switch de la app aplica sin reiniciar la burbuja). */
+    private fun robotOrNull(): RobotSpeaker? {
+        val r = robot ?: return null
+        if (r.broken || !Prefs.robotEffect(appCtx)) return null
+        return r
+    }
+
+    /** Parte en oraciones para que la primera suene enseguida en modo robot. */
+    private fun sentences(text: String): List<String> =
+        text.split(Regex("(?<=[.!?\\n…])\\s+")).map { it.trim() }.filter { it.isNotEmpty() }
 
     /** Voces en español instaladas y usables, ordenadas (locales primero). */
     fun spanishVoices(): List<Voice> {
@@ -79,6 +122,13 @@ class VoiceOutput(context: Context, private val onReady: ((VoiceOutput) -> Unit)
         val text = Pronunciation.forTts(OrdisText.forSpeech(raw))
         if (text.isBlank()) return
         applySettings()
+        val r = robotOrNull()
+        if (r != null) {
+            stop()
+            val max = runCatching { TextToSpeech.getMaxSpeechInputLength() }.getOrDefault(4000).coerceAtMost(3900)
+            for (s in sentences(text)) chunk(s, max).forEach { r.enqueue(it, raw) }
+            return
+        }
         val max = runCatching { TextToSpeech.getMaxSpeechInputLength() }.getOrDefault(4000).coerceAtMost(3900)
         val chunks = chunk(text, max)
         chunks.forEachIndexed { i, c ->
@@ -100,6 +150,13 @@ class VoiceOutput(context: Context, private val onReady: ((VoiceOutput) -> Unit)
         val text = Pronunciation.forTts(OrdisText.forSpeech(raw))
         if (text.isBlank()) return
         if (flush) applySettings()
+        val r = robotOrNull()
+        if (r != null) {
+            if (flush) stop()
+            val max = runCatching { TextToSpeech.getMaxSpeechInputLength() }.getOrDefault(4000).coerceAtMost(3900)
+            chunk(text, max).forEach { r.enqueue(it, raw) }
+            return
+        }
         val max = runCatching { TextToSpeech.getMaxSpeechInputLength() }.getOrDefault(4000).coerceAtMost(3900)
         chunk(text, max).forEachIndexed { i, c ->
             val mode = if (flush && i == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
@@ -109,11 +166,14 @@ class VoiceOutput(context: Context, private val onReady: ((VoiceOutput) -> Unit)
 
     fun stop() {
         pending = null
+        robot?.stop()
         if (ready) runCatching { tts.stop() }
     }
 
     fun shutdown() {
         stop()
+        robot?.shutdown()
+        robot = null
         runCatching { tts.shutdown() }
         ready = false
     }
