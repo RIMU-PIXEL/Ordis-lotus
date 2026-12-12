@@ -30,6 +30,8 @@ internal class RobotSpeaker(
     context: Context,
     private val tts: TextToSpeech,
     private val waiters: ConcurrentHashMap<String, CompletableFuture<Boolean>>,
+    /** Se llama (desde el hilo de reproducción) cuando una oración empieza a sonar, con su texto para subtítulos. */
+    private val onSentenceStart: (String) -> Unit = {},
 ) {
     private val appCtx = context.applicationContext
     private val dir = File(appCtx.cacheDir, "ordis_tts").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
@@ -47,20 +49,20 @@ internal class RobotSpeaker(
     val isActive: Boolean
         get() = synthBusy || playBusy || synthQueue.isNotEmpty() || playQueue.isNotEmpty()
 
-    private class Job(val gen: Int, val text: String, val glitch: Boolean)
-    private sealed class Play(val gen: Int) {
-        class Pcm(gen: Int, val data: ShortArray, val rate: Int) : Play(gen)
-        class Fallback(gen: Int, val text: String) : Play(gen)
+    private class Job(val gen: Int, val text: String, val glitch: Boolean, val display: String)
+    private sealed class Play(val gen: Int, val display: String) {
+        class Pcm(gen: Int, display: String, val data: ShortArray, val rate: Int) : Play(gen, display)
+        class Fallback(gen: Int, display: String, val text: String) : Play(gen, display)
     }
 
     private val synthQueue = LinkedBlockingQueue<Job>()
     private val playQueue = LinkedBlockingQueue<Play>()
 
     /** Encola una oración ya limpia para TTS. [rawForGlitch] es el texto original (para ver si trae MAYÚSCULAS!). */
-    fun enqueue(ttsText: String, rawForGlitch: String) {
+    fun enqueue(ttsText: String, rawForGlitch: String, display: String = "") {
         if (ttsText.isBlank()) return
         val glitch = CAPS_EXCLAIM.containsMatchIn(rawForGlitch) && Random.nextFloat() < GLITCH_PROB
-        synthQueue.offer(Job(gen.get(), ttsText, glitch))
+        synthQueue.offer(Job(gen.get(), ttsText, glitch, display))
     }
 
     /** Corta todo: lo que suena, lo que se está sintetizando y lo encolado. */
@@ -94,11 +96,11 @@ internal class RobotSpeaker(
                     failures = 0
                     val intensity = Prefs.robotIntensity(appCtx) / 100f
                     val out = runCatching { RobotDsp.process(pcm, intensity, job.glitch) }.getOrNull()
-                    if (out != null) { playQueue.offer(Play.Pcm(job.gen, out, pcm.sampleRate)); continue }
+                    if (out != null) { playQueue.offer(Play.Pcm(job.gen, job.display, out, pcm.sampleRate)); continue }
                 }
                 failures++
                 if (failures >= 2) broken = true
-                playQueue.offer(Play.Fallback(job.gen, job.text))
+                playQueue.offer(Play.Fallback(job.gen, job.display, job.text))
             } finally {
                 synthBusy = false
             }
@@ -139,6 +141,10 @@ internal class RobotSpeaker(
             if (item.gen != gen.get()) continue
             playBusy = true
             try {
+                if (item.display.isNotBlank()) {
+                    if (item is Play.Fallback) drain(item.gen) // que el subtítulo no se adelante al audio
+                    runCatching { onSentenceStart(item.display) }
+                }
                 when (item) {
                     is Play.Pcm -> runCatching { writePcm(item) }.onFailure {
                         Log.w(TAG, "robot play", it); releaseTrack()

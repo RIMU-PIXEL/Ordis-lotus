@@ -19,6 +19,10 @@ object Prefs {
     private const val KEY_LORE = "lore_enabled"
     private const val KEY_LORE_INTERVAL = "lore_interval_min"
     private const val KEY_LORE_RECENT = "lore_recent_titles"
+    private const val KEY_SUBS = "subtitles_enabled"
+    private const val KEY_SUBS_SIZE = "subtitles_size_sp"
+    private const val KEY_PTT = "bubble_push_to_talk"
+    private const val KEY_HIDE_MODE = "bubble_hide_mode"
 
     const val PRESET_FAST = "fast"
     const val PRESET_BALANCED = "balanced"
@@ -29,6 +33,14 @@ object Prefs {
     const val TTS_MIN = 0.7f
     const val TTS_MAX = 1.5f
     const val ROBOT_INTENSITY_DEFAULT = 60
+
+    /** Tamaños de subtítulo (sp): chico, mediano, grande, enorme. */
+    val SUBS_SIZES = listOf(14, 18, 22, 28)
+    const val SUBS_SIZE_DEFAULT = 18
+
+    /** Cómo se esconde la burbuja: «fantasma» (casi invisible en el lugar) o «pestaña» (pegada al borde). */
+    const val HIDE_GHOST = "ghost"
+    const val HIDE_TAB = "tab"
 
     /** Opciones de intervalo de la «Charla de Ordis», en minutos. */
     val LORE_INTERVALS = listOf(2, 5, 10, 15)
@@ -158,6 +170,44 @@ object Prefs {
     fun addLoreRecent(ctx: Context, title: String) {
         val list = (loreRecent(ctx).filter { it != title } + title).takeLast(LORE_RECENT_MAX)
         ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(KEY_LORE_RECENT, list.joinToString("\n")).apply()
+    }
+
+    /** Subtítulos en pantalla mientras Ordis habla; por defecto sí. */
+    fun subtitlesEnabled(ctx: Context): Boolean =
+        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(KEY_SUBS, true)
+
+    fun setSubtitlesEnabled(ctx: Context, value: Boolean) {
+        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean(KEY_SUBS, value).apply()
+    }
+
+    /** Tamaño del texto de los subtítulos en sp (14, 18, 22 o 28; por defecto 18). */
+    fun subtitlesSize(ctx: Context): Int {
+        val v = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).getInt(KEY_SUBS_SIZE, SUBS_SIZE_DEFAULT)
+        return if (v in SUBS_SIZES) v else SUBS_SIZE_DEFAULT
+    }
+
+    fun setSubtitlesSize(ctx: Context, value: Int) {
+        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit()
+            .putInt(KEY_SUBS_SIZE, if (value in SUBS_SIZES) value else SUBS_SIZE_DEFAULT).apply()
+    }
+
+    /** Mantener apretada la burbuja para hablarle (sin abrir el panel); por defecto sí. */
+    fun pushToTalk(ctx: Context): Boolean =
+        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(KEY_PTT, true)
+
+    fun setPushToTalk(ctx: Context, value: Boolean) {
+        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean(KEY_PTT, value).apply()
+    }
+
+    /** Modo de ocultar: [HIDE_GHOST] (por defecto) o [HIDE_TAB]. */
+    fun hideMode(ctx: Context): String {
+        val v = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(KEY_HIDE_MODE, HIDE_GHOST)
+        return if (v == HIDE_TAB) HIDE_TAB else HIDE_GHOST
+    }
+
+    fun setHideMode(ctx: Context, value: String) {
+        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit()
+            .putString(KEY_HIDE_MODE, if (value == HIDE_TAB) HIDE_TAB else HIDE_GHOST).apply()
     }
 
     /** Sólo guarda nombres de modelo válidos (ej. gemini-flash-latest); cualquier otra cosa queda vacía. */

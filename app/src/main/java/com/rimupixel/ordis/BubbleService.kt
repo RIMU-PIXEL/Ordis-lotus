@@ -23,6 +23,7 @@ import android.text.InputType
 import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
@@ -77,6 +78,10 @@ class BubbleService : Service() {
         private const val LORE_RETRY_MS = 60_000L
         private const val LORE_MANUAL_MIN_GAP_MS = 10_000L
         private const val HOLD_THRESHOLD_MS = 400L
+        /** Mantener la burbuja este tiempo (sin arrastrar) = hablarle. */
+        private const val PTT_HOLD_MS = 380L
+        /** Opacidad del modo fantasma: casi invisible, pero se puede encontrar. */
+        private const val GHOST_ALPHA = 0.10f
         private const val CHANNEL_ID = "ordis_bubble"
         private const val NOTIF_ID = 1
     }
@@ -86,6 +91,28 @@ class BubbleService : Service() {
 
     private var bubble: View? = null
     private lateinit var bubbleParams: WindowManager.LayoutParams
+    private lateinit var bubbleIcon: ImageView
+    private lateinit var bubbleRing: GradientDrawable
+    private lateinit var tabView: View
+    private var bubbleSize = 0
+
+    /** Estado de la burbuja: normal, fantasma (casi invisible en el lugar) o pestaña (pegada al borde). */
+    private enum class BubbleState { NORMAL, GHOST, TAB }
+    private var bubbleState = BubbleState.NORMAL
+    /** Posición de la burbuja normal antes de esconderla (para volver al mismo lugar). */
+    private var restoreX = 0
+    private var restoreY = 0
+    private var tabOnLeft = false
+
+    // ---- Subtítulos ----
+    private var subs: SubtitleOverlay? = null
+    /** Quién puso el subtítulo actual: la voz (se borra al cortar la voz) u otra cosa (micrófono, texto con tiempo). */
+    private var subsFromVoice = false
+    private var subsWatchJob: Job? = null
+
+    // ---- Mantener la burbuja para hablar ----
+    private var pttActive = false
+    private var listenAnim: ValueAnimator? = null
 
     private var panel: View? = null          // panel actualmente agregado al WindowManager
     private var panelView: View? = null      // vista del panel (se crea una sola vez y conserva el chat)
@@ -128,7 +155,9 @@ class BubbleService : Service() {
     override fun onCreate() {
         super.onCreate()
         wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        subs = SubtitleOverlay(this, wm)
         voiceOut = runCatching { VoiceOutput(this) }.getOrNull()
+        voiceOut?.onSubtitle = { t -> onVoiceSubtitle(t) }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -167,6 +196,9 @@ class BubbleService : Service() {
         isRunning = false
         hasMicType = false
         stopPulse()
+        stopListenLook()
+        subs?.hide()
+        subs = null
         scope.cancel()
         loreJob = null
         voiceIn?.release()
@@ -240,15 +272,30 @@ class BubbleService : Service() {
     @SuppressLint("ClickableViewAccessibility")
     private fun addBubble() {
         val size = dp(58)
-        val view = ImageView(this).apply {
+        bubbleSize = size
+        val gold = ContextCompat.getColor(this, R.color.ordis_gold)
+        bubbleRing = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(ContextCompat.getColor(this@BubbleService, R.color.ordis_bg))
+            setStroke(dp(2), gold)
+        }
+        bubbleIcon = ImageView(this).apply {
             setImageResource(R.drawable.ic_ordis)
             scaleType = ImageView.ScaleType.CENTER_INSIDE
             setPadding(dp(6), dp(6), dp(6), dp(6))
+            background = bubbleRing
+        }
+        tabView = View(this).apply {
             background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(ContextCompat.getColor(this@BubbleService, R.color.ordis_bg))
-                setStroke(dp(2), ContextCompat.getColor(this@BubbleService, R.color.ordis_gold))
+                cornerRadius = dp(7).toFloat()
+                setColor(gold)
+                setStroke(dp(1), ContextCompat.getColor(this@BubbleService, R.color.ordis_bg))
             }
+            visibility = View.GONE
+        }
+        val view = FrameLayout(this).apply {
+            addView(bubbleIcon, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+            addView(tabView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
             elevation = dp(6).toFloat()
             contentDescription = "Ordis"
         }
@@ -269,6 +316,13 @@ class BubbleService : Service() {
         var touchX = 0f
         var touchY = 0f
         var dragging = false
+        var holdFired = false
+        val holdRunnable = Runnable {
+            if (!dragging) {
+                holdFired = true
+                startPushToTalk(view)
+            }
+        }
 
         view.setOnTouchListener { _, ev ->
             when (ev.actionMasked) {
@@ -277,12 +331,28 @@ class BubbleService : Service() {
                     startX = bubbleParams.x; startY = bubbleParams.y
                     touchX = ev.rawX; touchY = ev.rawY
                     dragging = false
+                    holdFired = false
+                    if (Prefs.pushToTalk(this)) view.postDelayed(holdRunnable, PTT_HOLD_MS)
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
+                    if (holdFired) return@setOnTouchListener true // hablando: no se arrastra
                     val dx = ev.rawX - touchX
                     val dy = ev.rawY - touchY
-                    if (!dragging && (abs(dx) > slop || abs(dy) > slop)) dragging = true
+                    if (!dragging && (abs(dx) > slop || abs(dy) > slop)) {
+                        dragging = true
+                        view.removeCallbacks(holdRunnable)
+                        if (bubbleState != BubbleState.NORMAL) {
+                            // Arrastrar la pestaña o el fantasma lo vuelve a la burbuja normal bajo el dedo.
+                            setBubbleState(BubbleState.NORMAL)
+                            bubbleParams.x = (ev.rawX - size / 2f).toInt()
+                            bubbleParams.y = (ev.rawY - size / 2f).toInt().coerceIn(0, maxOf(0, screenHeight() - size))
+                            runCatching { wm.updateViewLayout(view, bubbleParams) }
+                            startX = bubbleParams.x; startY = bubbleParams.y
+                            touchX = ev.rawX; touchY = ev.rawY
+                            return@setOnTouchListener true
+                        }
+                    }
                     if (dragging) {
                         bubbleParams.x = (startX + dx).toInt()
                         bubbleParams.y = (startY + dy).toInt().coerceIn(0, maxOf(0, screenHeight() - size))
@@ -291,11 +361,19 @@ class BubbleService : Service() {
                     true
                 }
                 MotionEvent.ACTION_UP -> {
-                    if (dragging) snapToEdge(view, size) else togglePanel()
+                    view.removeCallbacks(holdRunnable)
+                    when {
+                        holdFired -> stopPushToTalk()
+                        dragging -> endDrag(view, size)
+                        bubbleState != BubbleState.NORMAL -> setBubbleState(BubbleState.NORMAL)
+                        else -> togglePanel()
+                    }
                     true
                 }
                 MotionEvent.ACTION_CANCEL -> {
-                    if (dragging) snapToEdge(view, size)
+                    view.removeCallbacks(holdRunnable)
+                    if (holdFired) stopPushToTalk()
+                    else if (dragging) endDrag(view, size)
                     true
                 }
                 else -> false
@@ -304,6 +382,18 @@ class BubbleService : Service() {
 
         wm.addView(view, bubbleParams)
         bubble = view
+    }
+
+    /** Al soltar: si la empujaste más de la mitad fuera del borde queda como pestaña; si no, se pega al borde. */
+    private fun endDrag(view: View, size: Int) {
+        val x = bubbleParams.x
+        when {
+            x < -size / 2 -> { restoreX = 0; restoreY = bubbleParams.y; tabOnLeft = true; setBubbleState(BubbleState.TAB) }
+            x > screenWidth() - size / 2 -> {
+                restoreX = screenWidth() - size; restoreY = bubbleParams.y; tabOnLeft = false; setBubbleState(BubbleState.TAB)
+            }
+            else -> snapToEdge(view, size)
+        }
     }
 
     private fun snapToEdge(view: View, size: Int) {
@@ -319,11 +409,177 @@ class BubbleService : Service() {
         }
     }
 
+    // ---------- Ocultar a Ordis ----------
+
+    /** Botón «Ocultar» del panel: fantasma o pestaña según la app. */
+    private fun hideBubble() {
+        if (bubbleState != BubbleState.NORMAL) return
+        restoreX = bubbleParams.x
+        restoreY = bubbleParams.y
+        if (Prefs.hideMode(this) == Prefs.HIDE_TAB) {
+            tabOnLeft = bubbleParams.x + bubbleSize / 2 < screenWidth() / 2
+            restoreX = if (tabOnLeft) 0 else screenWidth() - bubbleSize
+            setBubbleState(BubbleState.TAB)
+        } else {
+            setBubbleState(BubbleState.GHOST)
+        }
+    }
+
+    /**
+     * Cambia el tamaño/aspecto de la ventana de la burbuja. Fantasma y pestaña usan ventanas más chicas
+     * que la burbuja, así bloquean la menor superficie posible del juego.
+     */
+    private fun setBubbleState(state: BubbleState) {
+        val v = bubble ?: return
+        if (state == bubbleState) return
+        stopPulse()
+        val size = bubbleSize
+        when (state) {
+            BubbleState.NORMAL -> {
+                bubbleParams.width = size; bubbleParams.height = size
+                bubbleParams.x = restoreX; bubbleParams.y = restoreY
+                bubbleIcon.visibility = View.VISIBLE
+                tabView.visibility = View.GONE
+            }
+            BubbleState.GHOST -> {
+                val g = dp(44)
+                bubbleParams.width = g; bubbleParams.height = g
+                bubbleParams.x = restoreX + (size - g) / 2
+                bubbleParams.y = restoreY + (size - g) / 2
+                bubbleIcon.visibility = View.VISIBLE
+                tabView.visibility = View.GONE
+            }
+            BubbleState.TAB -> {
+                val w = dp(14); val h = dp(64)
+                bubbleParams.width = w; bubbleParams.height = h
+                bubbleParams.x = if (tabOnLeft) 0 else screenWidth() - w
+                bubbleParams.y = (restoreY + (size - h) / 2).coerceIn(0, maxOf(0, screenHeight() - h))
+                bubbleIcon.visibility = View.GONE
+                tabView.visibility = View.VISIBLE
+            }
+        }
+        bubbleState = state
+        v.alpha = baseAlpha()
+        runCatching { wm.updateViewLayout(v, bubbleParams) }
+        if (state != BubbleState.NORMAL) toast(
+            if (state == BubbleState.GHOST) "Ordis en modo fantasma: tocá el mismo lugar para verlo. Mantené para hablarle."
+            else "Ordis quedó como pestaña en el borde: tocala o arrastrala para sacarlo."
+        )
+    }
+
+    private fun baseAlpha(): Float = when {
+        pttActive || voiceIn?.isListening == true -> 1f
+        bubbleState == BubbleState.GHOST -> GHOST_ALPHA
+        bubbleState == BubbleState.TAB -> 0.85f
+        else -> 1f
+    }
+
+    // ---------- Mantener la burbuja para hablar ----------
+
+    private fun startPushToTalk(view: View) {
+        markInteraction()
+        if (busy) {
+            showSubtitleTimed("Ordis todavía está respondiendo, Operador…", 2_500L)
+            return
+        }
+        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        stopPulse()
+        if (panelView == null) panelView = buildPanel()
+        pttActive = true
+        if (!startListening()) {
+            pttActive = false
+            return
+        }
+        showPttSubtitle("🎤 Te escucho, Operador… soltá para enviar")
+    }
+
+    private fun stopPushToTalk() {
+        markInteraction()
+        val vin = voiceIn
+        if (vin != null && vin.isListening) vin.stop() // el resultado llega por onFinal → send()
+        else pttActive = false
+        bubble?.alpha = baseAlpha()
+    }
+
+    /** Feedback mientras escucha: aro cian que late. */
+    private fun setListenLook(listening: Boolean) {
+        val v = bubble ?: return
+        if (!listening) { stopListenLook(); return }
+        stopPulse()
+        bubbleRing.setStroke(dp(4), ContextCompat.getColor(this, R.color.ordis_accent))
+        v.alpha = 1f
+        listenAnim?.cancel()
+        listenAnim = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 420
+            repeatMode = ValueAnimator.REVERSE
+            repeatCount = ValueAnimator.INFINITE
+            addUpdateListener {
+                val f = it.animatedValue as Float
+                v.scaleX = 1f + 0.12f * f
+                v.scaleY = 1f + 0.12f * f
+            }
+            start()
+        }
+    }
+
+    private fun stopListenLook() {
+        listenAnim?.cancel()
+        listenAnim = null
+        if (::bubbleRing.isInitialized) bubbleRing.setStroke(dp(2), ContextCompat.getColor(this, R.color.ordis_gold))
+        bubble?.let { b -> b.scaleX = 1f; b.scaleY = 1f; b.alpha = baseAlpha() }
+    }
+
+    // ---------- Subtítulos ----------
+
+    private fun subsAllowed() = Prefs.subtitlesEnabled(this) && panel == null
+
+    /** La voz empezó una oración (o se cortó: null). */
+    private fun onVoiceSubtitle(text: String?) {
+        val o = subs ?: return
+        if (text == null) {
+            if (subsFromVoice) { o.hide(); subsFromVoice = false }
+            return
+        }
+        if (!subsAllowed()) return
+        o.show(text)
+        subsFromVoice = true
+        watchVoiceForSubs()
+    }
+
+    /** Borra el subtítulo un rato después de que Ordis se calla. */
+    private fun watchVoiceForSubs() {
+        if (subsWatchJob?.isActive == true) return
+        subsWatchJob = scope.launch {
+            var quiet = 0
+            while (isActive) {
+                delay(300L)
+                if (!subsFromVoice) break
+                quiet = if (voiceOut?.isSpeaking == true) 0 else quiet + 1
+                if (quiet >= 2) { subs?.hideSoon(1_200L); break }
+            }
+        }
+    }
+
+    private fun showPttSubtitle(text: String, autoHideMs: Long = 0L) {
+        if (!Prefs.subtitlesEnabled(this) || panel != null) return
+        subsFromVoice = false
+        subs?.show(text, autoHideMs, accent = true)
+    }
+
+    /** Texto que no se dice en voz alta (voz apagada, avisos): se muestra un tiempo y se va. */
+    private fun showSubtitleTimed(text: String, ms: Long = SubtitleOverlay.readingMs(text)) {
+        if (!subsAllowed()) { if (panel == null && text.length <= 140) toast(text); return }
+        subsFromVoice = false
+        subs?.show(text, ms)
+    }
+
     // ---------- Panel de chat ----------
 
     private fun togglePanel() {
         markInteraction()
         stopPulse()
+        subs?.hide()
+        subsFromVoice = false
         if (panel == null) showPanel() else hidePanel()
     }
 
@@ -396,6 +652,10 @@ class BubbleService : Service() {
             messages.removeAllViews()
             addMessage("Memoria de la conversación borrada. ¿En qué más puedo ayudar, Operador?", fromUser = false)
         })
+        header.addView(headerButton("Ocultar") {
+            hidePanel()
+            hideBubble()
+        }.apply { contentDescription = "Ocultar a Ordis" })
         header.addView(headerButton("Apagar") {
             voiceOut?.stop()
             stopSelf()
@@ -576,7 +836,9 @@ class BubbleService : Service() {
                 speakUpTo(answer, answer.length) // resto final (o todo, si no hubo streaming)
             } else if (!spokeAny && canSpeak()) {
                 voiceOut?.speak(answer)
+                spokeAny = true
             }
+            if (!spokeAny && panel == null) showSubtitleTimed(OrdisText.forSpeech(answer))
             if (Prefs.showTimings(this@BubbleService)) reply.timingLine()?.let { addTimingLine(it) }
             reply.timingLine()?.let { Log.i("OrdisTiming", it) }
             scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
@@ -651,10 +913,7 @@ class BubbleService : Service() {
     private fun startListening(): Boolean {
         voiceOut?.stop()
         if (!hasMicPermission()) {
-            addMessage(
-                "Operador, Ordis no tiene permiso para usar el micrófono. Abrí la app Ordis y tocá «Dar permiso de micrófono».",
-                fromUser = false
-            )
+            notifyUser("Operador, Ordis no tiene permiso para usar el micrófono. Abrí la app Ordis y tocá «Dar permiso de micrófono».")
             return false
         }
         if (Build.VERSION.SDK_INT >= 34 && !hasMicType) {
@@ -664,24 +923,47 @@ class BubbleService : Service() {
         }
         val vin = voiceIn ?: VoiceInput(
             this,
-            onPartial = { t -> input.setText(t); input.setSelection(input.text.length) },
+            onPartial = { t ->
+                input.setText(t); input.setSelection(input.text.length)
+                if (pttActive) showPttSubtitle("🎤 $t")
+            },
             onFinal = { t ->
                 if (t.isNotBlank()) input.setText(t)
                 micTapMode = false
-                if (input.text.isNotBlank()) send()
+                val wasPtt = pttActive
+                pttActive = false
+                bubble?.alpha = baseAlpha()
+                val q = input.text.toString().trim()
+                if (wasPtt) {
+                    if (q.isNotEmpty()) showPttSubtitle("Vos: $q", autoHideMs = 20_000L)
+                    else showPttSubtitle("No te escuché bien, Operador.", autoHideMs = 2_500L)
+                }
+                if (q.isNotEmpty()) send()
             },
-            onError = { msg -> micTapMode = false; if (msg != null) toast(msg) },
-            onStateChange = { listening -> updateMicButton(listening) },
+            onError = { msg ->
+                micTapMode = false
+                val wasPtt = pttActive
+                pttActive = false
+                bubble?.alpha = baseAlpha()
+                if (msg != null) {
+                    if (wasPtt && Prefs.subtitlesEnabled(this) && panel == null) showPttSubtitle(msg, autoHideMs = 2_500L)
+                    else toast(msg)
+                } else if (wasPtt) subs?.hide()
+            },
+            onStateChange = { listening -> updateMicButton(listening); setListenLook(listening) },
         ).also { voiceIn = it }
         if (!vin.isAvailable()) {
-            addMessage(
-                "Operador, este teléfono no tiene un servicio de reconocimiento de voz disponible. Instalá o activá la app de Google.",
-                fromUser = false
-            )
+            notifyUser("Operador, este teléfono no tiene un servicio de reconocimiento de voz disponible. Instalá o activá la app de Google.")
             return false
         }
         vin.start()
         return vin.isListening
+    }
+
+    /** Mensaje en el chat; con el panel cerrado también se ve (subtítulo o toast). */
+    private fun notifyUser(text: String) {
+        addMessage(text, fromUser = false)
+        if (panel == null) showSubtitleTimed(text)
     }
 
     private fun updateMicButton(listening: Boolean) {
@@ -805,7 +1087,8 @@ class BubbleService : Service() {
         addMessage("📜 $text", fromUser = false)
         val speak = Prefs.voiceEnabled(this) && voiceIn?.isListening != true && !busy
         if (speak) voiceOut?.speak(text)
-        if (panel == null) pulseBubble(whileSpeaking = speak)
+        else if (panel == null) showSubtitleTimed("📜 " + OrdisText.forSpeech(text))
+        if (panel == null && bubbleState == BubbleState.NORMAL) pulseBubble(whileSpeaking = speak)
     }
 
     /** Late la burbuja (escala y transparencia) mientras Ordis habla con el panel cerrado. */
@@ -832,7 +1115,7 @@ class BubbleService : Service() {
             }
             pulseAnim?.cancel()
             pulseAnim = null
-            bubble?.let { b -> b.scaleX = 1f; b.scaleY = 1f; b.alpha = 1f }
+            bubble?.let { b -> b.scaleX = 1f; b.scaleY = 1f; b.alpha = baseAlpha() }
         }
     }
 
@@ -841,7 +1124,8 @@ class BubbleService : Service() {
         pulseJob = null
         pulseAnim?.cancel()
         pulseAnim = null
-        bubble?.let { b -> b.scaleX = 1f; b.scaleY = 1f; b.alpha = 1f }
+        if (listenAnim != null) return // el aro de "escuchando" manda
+        bubble?.let { b -> b.scaleX = 1f; b.scaleY = 1f; b.alpha = baseAlpha() }
     }
 
     private fun toast(msg: String) {

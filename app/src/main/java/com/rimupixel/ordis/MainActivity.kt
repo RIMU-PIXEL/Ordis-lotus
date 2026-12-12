@@ -139,10 +139,13 @@ class MainActivity : AppCompatActivity() {
 
         setupVoiceSection()
         setupLoreSection()
+        setupGameSection()
         requestStartupPermissions()
     }
 
     override fun onDestroy() {
+        testSubs?.hide()
+        testSubs = null
         voice?.shutdown()
         voice = null
         super.onDestroy()
@@ -270,6 +273,49 @@ class MainActivity : AppCompatActivity() {
             if (!ok) Toast.makeText(this, "No se pudo hablar con la burbuja.", Toast.LENGTH_SHORT).show()
         }
     }
+
+    // ---- En el juego: subtítulos, mantener para hablar, ocultar ----
+
+    private fun setupGameSection() {
+        val switchSubs = findViewById<SwitchCompat>(R.id.switchSubs)
+        val groupSize = findViewById<RadioGroup>(R.id.groupSubsSize)
+        val sizeIds = mapOf(14 to R.id.radioSubs14, 18 to R.id.radioSubs18, 22 to R.id.radioSubs22, 28 to R.id.radioSubs28)
+        fun enableSize(on: Boolean) {
+            for (i in 0 until groupSize.childCount) groupSize.getChildAt(i).isEnabled = on
+            findViewById<TextView>(R.id.txtSubsSize).alpha = if (on) 1f else 0.5f
+        }
+        switchSubs.isChecked = Prefs.subtitlesEnabled(this)
+        groupSize.check(sizeIds[Prefs.subtitlesSize(this)] ?: R.id.radioSubs18)
+        enableSize(switchSubs.isChecked)
+        switchSubs.setOnCheckedChangeListener { _, on ->
+            Prefs.setSubtitlesEnabled(this, on)
+            enableSize(on)
+        }
+        groupSize.setOnCheckedChangeListener { _, id ->
+            sizeIds.entries.firstOrNull { it.value == id }?.let { Prefs.setSubtitlesSize(this, it.key) }
+        }
+        findViewById<Button>(R.id.btnTestSubs).setOnClickListener {
+            if (!Settings.canDrawOverlays(this)) {
+                Toast.makeText(this, "Primero dale el permiso «Mostrar sobre otras apps».", Toast.LENGTH_LONG).show()
+                return@setOnClickListener
+            }
+            val overlay = testSubs ?: SubtitleOverlay(this, getSystemService(WINDOW_SERVICE) as android.view.WindowManager)
+                .also { testSubs = it }
+            overlay.show("Operador, así se ven los subtítulos de Ordis entre tiro y tiro.", 3_500L)
+        }
+
+        val switchPtt = findViewById<SwitchCompat>(R.id.switchPtt)
+        switchPtt.isChecked = Prefs.pushToTalk(this)
+        switchPtt.setOnCheckedChangeListener { _, on -> Prefs.setPushToTalk(this, on) }
+
+        val groupHide = findViewById<RadioGroup>(R.id.groupHide)
+        groupHide.check(if (Prefs.hideMode(this) == Prefs.HIDE_TAB) R.id.radioHideTab else R.id.radioHideGhost)
+        groupHide.setOnCheckedChangeListener { _, id ->
+            Prefs.setHideMode(this, if (id == R.id.radioHideTab) Prefs.HIDE_TAB else Prefs.HIDE_GHOST)
+        }
+    }
+
+    private var testSubs: SubtitleOverlay? = null
 
     private fun populateVoices(v: VoiceOutput) {
         if (isFinishing || isDestroyed) return

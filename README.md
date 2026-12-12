@@ -4,7 +4,7 @@
 
 > Proyecto de fans, sin afiliación con Digital Extremes. Warframe y Ordis son marcas de Digital Extremes.
 
-## Qué hace (Etapa 2 · v0.4.0)
+## Qué hace (Etapa 2 · v0.5.0)
 
 - **Burbuja flotante** que se dibuja encima de cualquier app (incluido el juego). La arrastrás y se pega al borde.
 - **Panel de chat** compacto: tocás la burbuja, escribís la pregunta y Ordis contesta. Se cierra con ✕, con Atrás o tocando de nuevo la burbuja.
@@ -24,6 +24,11 @@
   - **Efecto Ordis (robot) (v0.3.1):** en «Voz de Ordis» hay un interruptor (activado por defecto) y una barra «Intensidad» (0–100, por defecto 60). Con el efecto, cada oración se sintetiza a un audio temporal y se procesa en el teléfono (modulación en anillo, resonancia metálica corta, filtro de graves y limitador; a veces un pequeño *glitch* en las exclamaciones en MAYÚSCULAS) para sonar como un cefalón. Mientras suena una oración ya se prepara la siguiente; si algo falla, Ordis vuelve solo a la voz normal. «Probar» también usa el efecto.
   - Para más voces: **Ajustes → Sistema → Idiomas → Texto a voz (Google) → Instalar datos de voz → Español**, y después volvé a abrir Ordis.
 - **Charla de Ordis (lore) (v0.4.0):** con la burbuja activa, Ordis te cuenta solo, cada 2 / 5 / 10 / 15 minutos (por defecto 5), un dato curioso de lore sacado de la wiki (Orokin, Zariman, Entrati, Sentients, facciones, cefalones, Warframes…). Aparece en el chat con 📜 y lo dice en voz alta si la voz está prendida; con el panel cerrado la burbuja late mientras habla. Espera si estás preguntando, si Ordis está hablando, si el micrófono escucha o si tocaste algo en el último minuto, y no repite los últimos 40 temas. Se activa/desactiva en la app (sección «Charla de Ordis»), donde también está «Contame algo ahora». Usa una sola llamada a Gemini por intervalo; si se alcanza el límite gratuito, espera el doble.
+
+- **En el juego (v0.5.0):**
+  - **Subtítulos:** mientras Ordis habla, lo que dice aparece abajo al centro de la pantalla, oración por oración y sincronizado con la voz (también con el efecto robot). Fondo oscuro semitransparente y no se puede tocar: los toques pasan al juego. Si la voz está apagada, la respuesta se muestra un rato según lo larga que sea. Se esconden con el panel abierto. En la app («En el juego») hay interruptor (prendido por defecto), tamaño Chico/Mediano/Grande/Enorme y «Probar subtítulos».
+  - **Mantener la burbuja para hablarle:** mantené apretada la burbuja (~0,4 s, vibra), hablá y soltá: la pregunta se manda sin abrir el panel. Mientras escucha, la burbuja late con aro cian y el subtítulo muestra lo que va entendiendo. Toque corto sigue abriendo el panel; arrastrar sigue moviéndola.
+  - **Ocultar a Ordis:** botón «Ocultar» en el panel. Modo **Fantasma** (por defecto): queda casi invisible en el mismo lugar, con una zona táctil más chica (44 dp); tocalo para que vuelva. Modo **Pestaña**: queda una tirita dorada de 14 dp en el borde; tocala o arrastrala para sacarlo. Empujar la burbuja más de la mitad fuera del borde también la deja como pestaña. En los dos modos, mantener apretado sigue sirviendo para hablarle.
 
 ## Instalación
 

@@ -1,6 +1,8 @@
 package com.rimupixel.ordis.voice
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
@@ -29,6 +31,19 @@ class VoiceOutput(context: Context, private val onReady: ((VoiceOutput) -> Unit)
     /** Esperas de onDone por utteranceId (synthesizeToFile y speak de respaldo del modo robot). */
     private val waiters = ConcurrentHashMap<String, CompletableFuture<Boolean>>()
     @Volatile private var robot: RobotSpeaker? = null
+    private val main = Handler(Looper.getMainLooper())
+    /** Texto a mostrar por utteranceId (modo normal): se publica como subtítulo cuando empieza a sonar. */
+    private val subtitleById = ConcurrentHashMap<String, String>()
+
+    /**
+     * Subtítulos: se llama en el hilo principal con la oración que EMPIEZA a sonar,
+     * o con null cuando se corta la voz ([stop]). Sincronizado con el audio real (también en modo robot).
+     */
+    var onSubtitle: ((String?) -> Unit)? = null
+
+    private fun postSubtitle(text: String?) {
+        main.post { runCatching { onSubtitle?.invoke(text) } }
+    }
 
     private val tts: TextToSpeech = TextToSpeech(appCtx) { status ->
         if (status == TextToSpeech.SUCCESS) {
@@ -56,7 +71,9 @@ class VoiceOutput(context: Context, private val onReady: ((VoiceOutput) -> Unit)
     private fun installListener() {
         runCatching {
             tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                override fun onStart(utteranceId: String?) {}
+                override fun onStart(utteranceId: String?) {
+                    utteranceId?.let { id -> subtitleById.remove(id)?.let { postSubtitle(it) } }
+                }
                 override fun onDone(utteranceId: String?) { finish(utteranceId, true) }
                 @Deprecated("Deprecated in Java")
                 override fun onError(utteranceId: String?) { finish(utteranceId, false) }
@@ -67,7 +84,7 @@ class VoiceOutput(context: Context, private val onReady: ((VoiceOutput) -> Unit)
     }
 
     private fun initRobot() {
-        robot = runCatching { RobotSpeaker(appCtx, tts, waiters) }
+        robot = runCatching { RobotSpeaker(appCtx, tts, waiters) { postSubtitle(it) } }
             .onFailure { Log.w(TAG, "Efecto Ordis no disponible", it) }.getOrNull()
     }
 
@@ -125,20 +142,13 @@ class VoiceOutput(context: Context, private val onReady: ((VoiceOutput) -> Unit)
     /** Lee el texto (limpio de markdown, emojis y con pronunciación corregida). Corta lo que se estaba leyendo. */
     fun speak(raw: String) {
         if (!ready) { pending = raw; return }
-        val text = Pronunciation.forTts(OrdisText.forSpeech(raw))
-        if (text.isBlank()) return
+        val display = OrdisText.forSpeech(raw)
+        if (display.isBlank()) return
         applySettings()
-        val r = robotOrNull()
-        if (r != null) {
-            stop()
-            val max = runCatching { TextToSpeech.getMaxSpeechInputLength() }.getOrDefault(4000).coerceAtMost(3900)
-            for (s in sentences(text)) chunk(s, max).forEach { r.enqueue(it, raw) }
-            return
-        }
-        val max = runCatching { TextToSpeech.getMaxSpeechInputLength() }.getOrDefault(4000).coerceAtMost(3900)
-        val chunks = chunk(text, max)
-        chunks.forEachIndexed { i, c ->
-            tts.speak(c, if (i == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD, null, "ordis-$i")
+        if (robotOrNull() != null) stop()
+        var first = true
+        for (s in sentences(display)) {
+            if (speakOne(s, raw, flush = first)) first = false
         }
     }
 
@@ -153,25 +163,42 @@ class VoiceOutput(context: Context, private val onReady: ((VoiceOutput) -> Unit)
             pending = if (flush || pending == null) raw else pending + " " + raw
             return
         }
-        val text = Pronunciation.forTts(OrdisText.forSpeech(raw))
-        if (text.isBlank()) return
+        val display = OrdisText.forSpeech(raw)
+        if (display.isBlank()) return
         if (flush) applySettings()
+        if (flush && robotOrNull() != null) stop()
+        speakOne(display, raw, flush)
+    }
+
+    /**
+     * Encola una oración (texto ya limpio para mostrar). Devuelve true si se encoló algo.
+     * El subtítulo va sólo con el primer pedazo de la oración.
+     */
+    private fun speakOne(display: String, raw: String, flush: Boolean): Boolean {
+        val text = Pronunciation.forTts(display)
+        if (text.isBlank()) return false
+        val max = runCatching { TextToSpeech.getMaxSpeechInputLength() }.getOrDefault(4000).coerceAtMost(3900)
+        val parts = chunk(text, max)
+        val sub = display.replace('\n', ' ').trim()
         val r = robotOrNull()
         if (r != null) {
-            if (flush) stop()
-            val max = runCatching { TextToSpeech.getMaxSpeechInputLength() }.getOrDefault(4000).coerceAtMost(3900)
-            chunk(text, max).forEach { r.enqueue(it, raw) }
-            return
+            parts.forEachIndexed { i, c -> r.enqueue(c, raw, if (i == 0) sub else "") }
+            return true
         }
-        val max = runCatching { TextToSpeech.getMaxSpeechInputLength() }.getOrDefault(4000).coerceAtMost(3900)
-        chunk(text, max).forEachIndexed { i, c ->
+        if (flush) subtitleById.clear() // lo encolado antes se corta y nunca empieza
+        parts.forEachIndexed { i, c ->
             val mode = if (flush && i == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
-            tts.speak(c, mode, null, "ordis-s${seq++}")
+            val id = "ordis-s${seq++}"
+            if (i == 0) subtitleById[id] = sub
+            tts.speak(c, mode, null, id)
         }
+        return true
     }
 
     fun stop() {
         pending = null
+        subtitleById.clear()
+        postSubtitle(null)
         robot?.stop()
         if (ready) runCatching { tts.stop() }
     }

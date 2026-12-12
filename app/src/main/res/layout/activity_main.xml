@@ -309,6 +309,119 @@
             android:textColor="#AAE6F4F7"
             android:textSize="12sp" />
 
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:text="En el juego"
+            android:textColor="@color/ordis_gold"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+
+        <androidx.appcompat.widget.SwitchCompat
+            android:id="@+id/switchSubs"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:minHeight="48dp"
+            android:text="Subtítulos de Ordis en pantalla"
+            android:textColor="@color/ordis_text" />
+
+        <TextView
+            android:id="@+id/txtSubsSize"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Tamaño del texto:"
+            android:textColor="@color/ordis_text" />
+
+        <RadioGroup
+            android:id="@+id/groupSubsSize"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <RadioButton
+                android:id="@+id/radioSubs14"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Chico"
+                android:textColor="@color/ordis_text" />
+            <RadioButton
+                android:id="@+id/radioSubs18"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Mediano"
+                android:textColor="@color/ordis_text" />
+            <RadioButton
+                android:id="@+id/radioSubs22"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Grande"
+                android:textColor="@color/ordis_text" />
+            <RadioButton
+                android:id="@+id/radioSubs28"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Enorme"
+                android:textColor="@color/ordis_text" />
+        </RadioGroup>
+
+        <Button
+            android:id="@+id/btnTestSubs"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Probar subtítulos" />
+
+        <androidx.appcompat.widget.SwitchCompat
+            android:id="@+id/switchPtt"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:minHeight="48dp"
+            android:text="Mantener la burbuja para hablarle"
+            android:textColor="@color/ordis_text" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:text="Botón «Ocultar» del panel:"
+            android:textColor="@color/ordis_text" />
+
+        <RadioGroup
+            android:id="@+id/groupHide"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <RadioButton
+                android:id="@+id/radioHideGhost"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Fantasma"
+                android:textColor="@color/ordis_text" />
+            <RadioButton
+                android:id="@+id/radioHideTab"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Pestaña"
+                android:textColor="@color/ordis_text" />
+        </RadioGroup>
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="Subtítulos: abajo al centro, sincronizados con la voz; los toques pasan al juego. Mantener la burbuja: escucha mientras la apretás y al soltar manda la pregunta, sin abrir el panel. Fantasma: Ordis queda casi invisible en el mismo lugar; tocalo para verlo. Pestaña: queda una tirita en el borde; tocala o arrastrala. También podés empujar la burbuja fuera del borde para dejarla como pestaña. En los dos modos, mantener sigue sirviendo para hablarle."
+            android:textColor="#AAE6F4F7"
+            android:textSize="12sp" />
+
         <Button
             android:id="@+id/btnBubble"
             android:layout_width="match_parent"
@@ -320,7 +433,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="24dp"
-            android:text="v0.4.1 · Ordis no está afiliado a Digital Extremes. Datos: wiki.warframe.com y warframestat.us."
+            android:text="v0.5.0 · Ordis no está afiliado a Digital Extremes. Datos: wiki.warframe.com y warframestat.us."
             android:textColor="#88E6F4F7"
             android:textSize="12sp" />
     </LinearLayout>
