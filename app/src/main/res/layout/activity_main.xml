@@ -320,7 +320,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="24dp"
-            android:text="v0.4.0 · Ordis no está afiliado a Digital Extremes. Datos: wiki.warframe.com y warframestat.us."
+            android:text="v0.4.1 · Ordis no está afiliado a Digital Extremes. Datos: wiki.warframe.com y warframestat.us."
             android:textColor="#88E6F4F7"
             android:textSize="12sp" />
     </LinearLayout>

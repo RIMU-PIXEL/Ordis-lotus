@@ -10,6 +10,16 @@ import kotlin.random.Random
 object LoreTopics {
 
     val TITLES: List<String> = listOf(
+        "Tau (Quest)",
+        "Brysko",
+        "Tau System",
+        "The Old Peace",
+        "Fornax Alliance",
+        "Tolvenar",
+        "Adis",
+        "Perita",
+        "Larynde",
+        "The Hunra",
         "Orokin",
         "Tenno",
         "Void",

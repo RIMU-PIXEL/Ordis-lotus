@@ -31,7 +31,7 @@ object OrdisLore {
           o "Ordis estuvo revisando sus bancos de memoria..." (variá la apertura).
         - Como mucho UNA exclamación glitch corta entre asteriscos con palabras enteras en MAYÚSCULAS (ej. "*¡PURGAR!*"). Es opcional.
         - Usá SOLO datos del EXTRACTO de la wiki que te paso; no inventes nada. Los nombres propios pueden quedar en inglés.
-        - Evitá revelar giros finales de las misiones de historia.
+        - El Operador ya terminó toda la historia (incluida la de Tau y Brysko): podés contar giros y secretos sin miedo a spoilers.
         - Se lee en voz alta: nada de listas, emojis, tablas, símbolos sueltos, tartamudeos letra por letra ni letras estiradas.
         - Respondé sólo con lo que dice Ordis, sin títulos ni comillas.
     """.trimIndent()
