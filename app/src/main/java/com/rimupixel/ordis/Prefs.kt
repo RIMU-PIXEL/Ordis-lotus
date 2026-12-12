@@ -23,6 +23,12 @@ object Prefs {
     private const val KEY_SUBS_SIZE = "subtitles_size_sp"
     private const val KEY_PTT = "bubble_push_to_talk"
     private const val KEY_HIDE_MODE = "bubble_hide_mode"
+    private const val KEY_LIVE = "live_alerts_enabled"
+    private const val KEY_LIVE_TYPE = "live_type_"
+    private const val KEY_LIVE_SEEN = "live_seen"
+    private const val KEY_RESET = "reset_reminder_enabled"
+    private const val KEY_RESET_HOURS = "reset_reminder_hours"
+    private const val KEY_RESET_LAST = "reset_reminder_last"
 
     const val PRESET_FAST = "fast"
     const val PRESET_BALANCED = "balanced"
@@ -41,6 +47,11 @@ object Prefs {
     /** Cómo se esconde la burbuja: «fantasma» (casi invisible en el lugar) o «pestaña» (pegada al borde). */
     const val HIDE_GHOST = "ghost"
     const val HIDE_TAB = "tab"
+
+    /** Tipos de «Avisos en vivo» que vienen prendidos (las fisuras de Acero no: aparecen muy seguido). */
+    val LIVE_TYPES_DEFAULT_OFF = setOf(com.rimupixel.ordis.brain.WorldWatch.SP_FISSURES)
+    val RESET_HOURS = listOf(1, 2, 4)
+    const val RESET_HOURS_DEFAULT = 2
 
     /** Opciones de intervalo de la «Charla de Ordis», en minutos. */
     val LORE_INTERVALS = listOf(2, 5, 10, 15)
@@ -208,6 +219,65 @@ object Prefs {
     fun setHideMode(ctx: Context, value: String) {
         ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit()
             .putString(KEY_HIDE_MODE, if (value == HIDE_TAB) HIDE_TAB else HIDE_GHOST).apply()
+    }
+
+    /** «Avisos en vivo» (Baro, alertas, invasiones, Teshin...): interruptor general; por defecto sí. */
+    fun liveEnabled(ctx: Context): Boolean =
+        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(KEY_LIVE, true)
+
+    fun setLiveEnabled(ctx: Context, value: Boolean) {
+        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean(KEY_LIVE, value).apply()
+    }
+
+    fun liveType(ctx: Context, type: String): Boolean =
+        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(KEY_LIVE_TYPE + type, type !in LIVE_TYPES_DEFAULT_OFF)
+
+    fun setLiveType(ctx: Context, type: String, value: Boolean) {
+        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean(KEY_LIVE_TYPE + type, value).apply()
+    }
+
+    /** Avisos ya vistos: clave -> vencimiento (epoch ms). Vacío = nunca se revisó. */
+    fun liveSeen(ctx: Context): MutableMap<String, Long> {
+        val raw = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(KEY_LIVE_SEEN, null) ?: return mutableMapOf()
+        return runCatching {
+            val o = org.json.JSONObject(raw)
+            o.keys().asSequence().associateWith { o.optLong(it) }.toMutableMap()
+        }.getOrDefault(mutableMapOf())
+    }
+
+    fun setLiveSeen(ctx: Context, seen: Map<String, Long>) {
+        val o = org.json.JSONObject()
+        seen.entries.sortedByDescending { it.value }.take(400).forEach { o.put(it.key, it.value) }
+        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(KEY_LIVE_SEEN, o.toString()).apply()
+    }
+
+    fun hasLiveSeen(ctx: Context): Boolean =
+        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).contains(KEY_LIVE_SEEN)
+
+    /** Recordatorio del reinicio diario; por defecto sí, cada 2 h. */
+    fun resetReminder(ctx: Context): Boolean =
+        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(KEY_RESET, true)
+
+    fun setResetReminder(ctx: Context, value: Boolean) {
+        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean(KEY_RESET, value).apply()
+    }
+
+    fun resetHours(ctx: Context): Int {
+        val v = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).getInt(KEY_RESET_HOURS, RESET_HOURS_DEFAULT)
+        return if (v in RESET_HOURS) v else RESET_HOURS_DEFAULT
+    }
+
+    fun setResetHours(ctx: Context, value: Int) {
+        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit()
+            .putInt(KEY_RESET_HOURS, if (value in RESET_HOURS) value else RESET_HOURS_DEFAULT).apply()
+    }
+
+    /** Último recordatorio dicho (epoch ms), así no se repite al reabrir la burbuja. */
+    fun resetLast(ctx: Context): Long =
+        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).getLong(KEY_RESET_LAST, 0L)
+
+    fun setResetLast(ctx: Context, value: Long) {
+        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putLong(KEY_RESET_LAST, value).apply()
     }
 
     /** Sólo guarda nombres de modelo válidos (ej. gemini-flash-latest); cualquier otra cosa queda vacía. */

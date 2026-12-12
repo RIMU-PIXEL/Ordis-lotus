@@ -313,6 +313,135 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="24dp"
+            android:text="Avisos en vivo"
+            android:textColor="@color/ordis_gold"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+
+        <androidx.appcompat.widget.SwitchCompat
+            android:id="@+id/switchLive"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:minHeight="48dp"
+            android:text="Avisarme lo que pasa en Warframe"
+            android:textColor="@color/ordis_text" />
+
+        <LinearLayout
+            android:id="@+id/groupLiveTypes"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+        <CheckBox
+            android:id="@+id/chkLiveBaro"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Llegada de Baro Ki'Teer"
+            android:textColor="@color/ordis_text" />
+
+        <CheckBox
+            android:id="@+id/chkLiveAlerts"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Alertas nuevas (con su recompensa)"
+            android:textColor="@color/ordis_text" />
+
+        <CheckBox
+            android:id="@+id/chkLiveInvasions"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Invasiones con buenas recompensas (catalizador, reactor, forma, adaptadores…)"
+            android:textColor="@color/ordis_text" />
+
+        <CheckBox
+            android:id="@+id/chkLiveTeshin"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Rotación de Teshin (Camino de Acero)"
+            android:textColor="@color/ordis_text" />
+
+        <CheckBox
+            android:id="@+id/chkLiveArchon"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Nueva caza de arcontes"
+            android:textColor="@color/ordis_text" />
+
+        <CheckBox
+            android:id="@+id/chkLiveEvents"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Eventos nuevos"
+            android:textColor="@color/ordis_text" />
+
+        <CheckBox
+            android:id="@+id/chkLiveCetus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Noche en las Llanuras (eidolones)"
+            android:textColor="@color/ordis_text" />
+
+        <CheckBox
+            android:id="@+id/chkLiveSpFissures"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Fisuras del Camino de Acero (aparecen seguido)"
+            android:textColor="@color/ordis_text" />
+        </LinearLayout>
+
+        <androidx.appcompat.widget.SwitchCompat
+            android:id="@+id/switchReset"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:minHeight="48dp"
+            android:text="Recordarme el reinicio diario"
+            android:textColor="@color/ordis_text" />
+
+        <RadioGroup
+            android:id="@+id/groupResetHours"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <RadioButton
+                android:id="@+id/radioReset1"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Cada 1 h"
+                android:textColor="@color/ordis_text" />
+
+            <RadioButton
+                android:id="@+id/radioReset2"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Cada 2 h"
+                android:textColor="@color/ordis_text" />
+
+            <RadioButton
+                android:id="@+id/radioReset4"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Cada 4 h"
+                android:textColor="@color/ordis_text" />
+        </RadioGroup>
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="Con la burbuja activa, Ordis revisa warframestat cada 10 minutos y te avisa lo nuevo (📡 en el chat, en voz y subtítulos). Espera si estás escribiendo o hablándole, y no se pisa con el lore. No usa Gemini, así que no gasta tu cuota. El reinicio diario es a las 00:00 UTC (21:00 en Argentina)."
+            android:textColor="#AAE6F4F7"
+            android:textSize="12sp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
             android:text="En el juego"
             android:textColor="@color/ordis_gold"
             android:textSize="18sp"
@@ -433,7 +562,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="24dp"
-            android:text="v0.5.1 · Ordis no está afiliado a Digital Extremes. Datos: wiki.warframe.com y warframestat.us."
+            android:text="v0.6.0 · Ordis no está afiliado a Digital Extremes. Datos: wiki.warframe.com y warframestat.us."
             android:textColor="#88E6F4F7"
             android:textSize="12sp" />
     </LinearLayout>

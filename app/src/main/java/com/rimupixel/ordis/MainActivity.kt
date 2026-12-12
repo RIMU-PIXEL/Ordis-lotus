@@ -22,6 +22,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SwitchCompat
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import com.rimupixel.ordis.brain.WorldWatch
 import com.rimupixel.ordis.voice.VoiceOutput
 import java.util.Locale
 
@@ -139,6 +140,7 @@ class MainActivity : AppCompatActivity() {
 
         setupVoiceSection()
         setupLoreSection()
+        setupLiveSection()
         setupGameSection()
         requestStartupPermissions()
     }
@@ -271,6 +273,53 @@ class MainActivity : AppCompatActivity() {
                 startService(Intent(this, BubbleService::class.java).setAction(BubbleService.ACTION_LORE_NOW))
             }.isSuccess
             if (!ok) Toast.makeText(this, "No se pudo hablar con la burbuja.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    // ---- Avisos en vivo ----
+
+    private fun setupLiveSection() {
+        val switchLive = findViewById<SwitchCompat>(R.id.switchLive)
+        val types = linkedMapOf(
+            WorldWatch.BARO to R.id.chkLiveBaro,
+            WorldWatch.ALERTS to R.id.chkLiveAlerts,
+            WorldWatch.INVASIONS to R.id.chkLiveInvasions,
+            WorldWatch.TESHIN to R.id.chkLiveTeshin,
+            WorldWatch.ARCHON to R.id.chkLiveArchon,
+            WorldWatch.EVENTS to R.id.chkLiveEvents,
+            WorldWatch.CETUS_NIGHT to R.id.chkLiveCetus,
+            WorldWatch.SP_FISSURES to R.id.chkLiveSpFissures,
+        )
+        fun enableTypes(on: Boolean) {
+            types.values.forEach { findViewById<CheckBox>(it).isEnabled = on }
+        }
+        switchLive.isChecked = Prefs.liveEnabled(this)
+        enableTypes(switchLive.isChecked)
+        switchLive.setOnCheckedChangeListener { _, on ->
+            Prefs.setLiveEnabled(this, on)
+            enableTypes(on)
+        }
+        for ((type, id) in types) {
+            val box = findViewById<CheckBox>(id)
+            box.isChecked = Prefs.liveType(this, type)
+            box.setOnCheckedChangeListener { _, on -> Prefs.setLiveType(this, type, on) }
+        }
+
+        val switchReset = findViewById<SwitchCompat>(R.id.switchReset)
+        val groupHours = findViewById<RadioGroup>(R.id.groupResetHours)
+        val hourIds = mapOf(1 to R.id.radioReset1, 2 to R.id.radioReset2, 4 to R.id.radioReset4)
+        fun enableHours(on: Boolean) {
+            for (i in 0 until groupHours.childCount) groupHours.getChildAt(i).isEnabled = on
+        }
+        switchReset.isChecked = Prefs.resetReminder(this)
+        groupHours.check(hourIds[Prefs.resetHours(this)] ?: R.id.radioReset2)
+        enableHours(switchReset.isChecked)
+        switchReset.setOnCheckedChangeListener { _, on ->
+            Prefs.setResetReminder(this, on)
+            enableHours(on)
+        }
+        groupHours.setOnCheckedChangeListener { _, id ->
+            hourIds.entries.firstOrNull { it.value == id }?.let { Prefs.setResetHours(this, it.key) }
         }
     }
 

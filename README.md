@@ -4,7 +4,7 @@
 
 > Proyecto de fans, sin afiliación con Digital Extremes. Warframe y Ordis son marcas de Digital Extremes.
 
-## Qué hace (Etapa 2 · v0.5.0)
+## Qué hace (Etapa 3 · v0.6.0)
 
 - **Burbuja flotante** que se dibuja encima de cualquier app (incluido el juego). La arrastrás y se pega al borde.
 - **Panel de chat** compacto: tocás la burbuja, escribís la pregunta y Ordis contesta. Se cierra con ✕, con Atrás o tocando de nuevo la burbuja.
@@ -29,6 +29,9 @@
   - **Subtítulos:** mientras Ordis habla, lo que dice aparece abajo al centro de la pantalla, oración por oración y sincronizado con la voz (también con el efecto robot). Fondo oscuro semitransparente y no se puede tocar: los toques pasan al juego. Si la voz está apagada, la respuesta se muestra un rato según lo larga que sea. Se esconden con el panel abierto. En la app («En el juego») hay interruptor (prendido por defecto), tamaño Chico/Mediano/Grande/Enorme y «Probar subtítulos».
   - **Mantener la burbuja para hablarle:** mantené apretada la burbuja (~0,4 s, vibra), hablá y soltá: la pregunta se manda sin abrir el panel. Mientras escucha, la burbuja late con aro cian y el subtítulo muestra lo que va entendiendo. Toque corto sigue abriendo el panel; arrastrar sigue moviéndola.
   - **Ocultar a Ordis:** botón «Ocultar» en el panel. Modo **Fantasma** (por defecto): queda casi invisible en el mismo lugar, con una zona táctil más chica (44 dp); tocalo para que vuelva. Modo **Pestaña**: queda una tirita dorada finita pegada al borde real de la pantalla (también en horizontal, aunque ahí esté la cámara); tocala o arrastrala para sacarlo. Al girar la pantalla vuelve a su borde (v0.5.1). Empujar la burbuja más de la mitad fuera del borde también la deja como pestaña. En los dos modos, mantener apretado sigue sirviendo para hablarle.
+
+- **Avisos en vivo (v0.6.0):** con la burbuja activa, Ordis revisa [warframestat.us](https://warframestat.us) cada 10 minutos y avisa lo nuevo con voz, subtítulo y 📡 en el chat: llegada de Baro, alertas (con recompensa), invasiones con buenas recompensas, rotación de Teshin, caza de arcontes, eventos, noche en las Llanuras y (opcional) fisuras del Camino de Acero. Ej.: «Operador, alerta nueva hace 2 minutos en Cambria: Defensa contra Grineer, recompensa Componente de sistemas sintientes». Espera a que no estés escribiendo ni hablándole, deja 90 s entre cosas que dice solo (no se pisa con el lore), dice como mucho 3 avisos juntos y no repite. No usa Gemini. La primera vez sólo memoriza lo que ya estaba activo.
+  - **Recordatorio de reinicio:** cada 2 h (o 1 / 4 h) avisa cuánto falta para el reinicio diario (00:00 UTC) y, si falta menos de un día, también el semanal.
 
 ## Instalación
 

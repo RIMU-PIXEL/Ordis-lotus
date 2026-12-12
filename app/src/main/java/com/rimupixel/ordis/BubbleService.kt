@@ -47,6 +47,7 @@ import androidx.core.content.ContextCompat
 import com.rimupixel.ordis.brain.Http
 import com.rimupixel.ordis.brain.OrdisBrain
 import com.rimupixel.ordis.brain.OrdisLore
+import com.rimupixel.ordis.brain.WorldWatch
 import com.rimupixel.ordis.voice.VoiceInput
 import com.rimupixel.ordis.voice.VoiceOutput
 import kotlinx.coroutines.CoroutineScope
@@ -57,6 +58,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
 class BubbleService : Service() {
@@ -79,6 +81,13 @@ class BubbleService : Service() {
         /** Reintento cuando un tick se posterga (pregunta en curso, voz, micrófono, interacción). */
         private const val LORE_RETRY_MS = 60_000L
         private const val LORE_MANUAL_MIN_GAP_MS = 10_000L
+        /** Avisos en vivo: cada cuánto se revisa warframestat. */
+        private const val LIVE_CHECK_MS = 10 * 60_000L
+        private const val LIVE_RETRY_MS = 2 * 60_000L
+        /** Silencio mínimo entre dos cosas que Ordis dice solo (lore, avisos, recordatorio). */
+        private const val AUTO_GAP_MS = 90_000L
+        /** Como mucho cuántos avisos dice de una vez (el resto va al chat). */
+        private const val LIVE_MAX_SPOKEN = 3
         private const val HOLD_THRESHOLD_MS = 400L
         /** Mantener la burbuja este tiempo (sin arrastrar) = hablarle. */
         private const val PTT_HOLD_MS = 380L
@@ -146,6 +155,11 @@ class BubbleService : Service() {
     private var lastManualLore = 0L
     /** 1 normal; 2 tras un 429 (se duplica la espera hasta el próximo dato exitoso). */
     private var loreBackoff = 1
+    // ---- Avisos en vivo ----
+    private var liveJob: Job? = null
+    private val pendingNotices = ArrayList<WorldWatch.Notice>()
+    /** Última vez que Ordis habló solo (lore, aviso o recordatorio), en elapsedRealtime. */
+    private var lastAutoSpeech = 0L
     private var pulseAnim: ValueAnimator? = null
     private var pulseJob: Job? = null
 
@@ -192,6 +206,7 @@ class BubbleService : Service() {
         }
         isRunning = true
         startLoreLoop()
+        startLiveLoop()
         return START_STICKY
     }
 
@@ -204,6 +219,7 @@ class BubbleService : Service() {
         subs = null
         scope.cancel()
         loreJob = null
+        liveJob = null
         voiceIn?.release()
         voiceIn = null
         voiceOut?.shutdown()
@@ -1080,6 +1096,8 @@ class BubbleService : Service() {
         val now = SystemClock.elapsedRealtime()
         return when {
             loreInFlight -> "ya hay un dato en camino"
+            now - lastAutoSpeech < AUTO_GAP_MS -> "Ordis acaba de decir otra cosa"
+            pendingNotices.isNotEmpty() -> "hay avisos en vivo esperando"
             busy -> "pregunta en curso"
             voiceIn?.isListening == true -> "micrófono escuchando"
             voiceOut?.isSpeaking == true -> "Ordis está hablando"
@@ -1143,6 +1161,7 @@ class BubbleService : Service() {
 
     /** Muestra el dato en el chat (con 📜, no se lee el ícono) y lo dice en voz alta si la voz está activa. */
     private fun showLore(text: String) {
+        lastAutoSpeech = SystemClock.elapsedRealtime()
         if (panelView == null) panelView = buildPanel()
         addMessage("📜 $text", fromUser = false)
         val speak = Prefs.voiceEnabled(this) && voiceIn?.isListening != true && !busy
@@ -1186,6 +1205,108 @@ class BubbleService : Service() {
         pulseAnim = null
         if (listenAnim != null) return // el aro de "escuchando" manda
         bubble?.let { b -> b.scaleX = 1f; b.scaleY = 1f; b.alpha = baseAlpha() }
+    }
+
+    // ---------- Avisos en vivo (warframestat) y recordatorio de reinicio ----------
+
+    /**
+     * Revisa el estado del mundo cada 10 min (siempre, con la burbuja activa) y guarda lo nuevo.
+     * Lo dice cuando el Operador no está escribiendo ni hablando, y separado del lore.
+     * Cada cosa va en su try: un error de red o de datos nunca tira la burbuja.
+     */
+    private fun startLiveLoop() {
+        if (liveJob?.isActive == true) return
+        liveJob = scope.launch {
+            // Al arrancar, un rato de silencio antes de hablar solo.
+            lastAutoSpeech = SystemClock.elapsedRealtime()
+            var nextCheck = 0L
+            while (isActive) {
+                val now = SystemClock.elapsedRealtime()
+                val ctx = this@BubbleService
+                if (Prefs.liveEnabled(ctx) && now >= nextCheck) {
+                    nextCheck = now + if (runCatching { checkWorld() }.onFailure {
+                            Log.w("OrdisLive", "no se pudo revisar el estado del mundo: ${it.message}")
+                        }.isSuccess) LIVE_CHECK_MS else LIVE_RETRY_MS
+                }
+                if (!Prefs.liveEnabled(ctx)) pendingNotices.clear()
+                runCatching { announcePending() }.onFailure { Log.w("OrdisLive", "aviso fallido: ${it.message}") }
+                runCatching { maybeResetReminder() }.onFailure { Log.w("OrdisLive", "recordatorio fallido: ${it.message}") }
+                delay(20_000L)
+            }
+        }
+    }
+
+    private suspend fun checkWorld() {
+        val root = withContext(Dispatchers.IO) { WorldWatch.fetch() }
+        val enabled = listOf(
+            WorldWatch.BARO, WorldWatch.ALERTS, WorldWatch.INVASIONS, WorldWatch.TESHIN,
+            WorldWatch.ARCHON, WorldWatch.EVENTS, WorldWatch.CETUS_NIGHT, WorldWatch.SP_FISSURES
+        ).filter { Prefs.liveType(this, it) }.toSet()
+        val nowMs = System.currentTimeMillis()
+        val result = WorldWatch.scan(root, enabled, nowMs)
+        val firstEver = !Prefs.hasLiveSeen(this)
+        val seen = Prefs.liveSeen(this)
+        seen.entries.removeAll { it.value < nowMs - 3_600_000L }
+        if (!firstEver) {
+            for (n in result.notices) {
+                if (n.key !in seen && pendingNotices.none { it.key == n.key }) pendingNotices += n
+            }
+        }
+        // Todo lo vigente queda como visto (también lo de tipos apagados: al prenderlos no llueven avisos viejos).
+        seen.putAll(result.activeKeys)
+        Prefs.setLiveSeen(this, seen)
+        Log.i("OrdisLive", "revisado: ${result.notices.size} vigentes, ${pendingNotices.size} por avisar" +
+            if (firstEver) " (primera vez: sólo se memorizan)" else "")
+    }
+
+    /** Motivo para no hablar solo ahora, o null si se puede. */
+    private fun autoBlocker(): String? {
+        val now = SystemClock.elapsedRealtime()
+        return when {
+            busy -> "pregunta en curso"
+            loreInFlight -> "hay un dato de lore en camino"
+            voiceIn?.isListening == true -> "micrófono escuchando"
+            voiceOut?.isSpeaking == true -> "Ordis está hablando"
+            now - lastInteraction < LORE_QUIET_MS -> "interacción reciente"
+            now - lastAutoSpeech < AUTO_GAP_MS -> "Ordis acaba de decir otra cosa"
+            else -> null
+        }
+    }
+
+    private fun announcePending() {
+        val nowMs = System.currentTimeMillis()
+        pendingNotices.removeAll { it.expiresAt in 1..(nowMs + 60_000L) }
+        if (pendingNotices.isEmpty() || autoBlocker() != null) return
+        val batch = pendingNotices.toList()
+        pendingNotices.clear()
+        val spoken = batch.take(LIVE_MAX_SPOKEN)
+        val rest = batch.drop(LIVE_MAX_SPOKEN)
+        if (panelView == null) panelView = buildPanel()
+        rest.forEach { addMessage("📡 ${it.text()}", fromUser = false) }
+        var text = spoken.joinToString(" ") { it.text() }
+        if (rest.isNotEmpty()) text += " Hay ${rest.size} ${if (rest.size == 1) "aviso más" else "avisos más"} en el chat."
+        showAuto("📡", text)
+    }
+
+    private fun maybeResetReminder() {
+        if (!Prefs.resetReminder(this)) return
+        val nowMs = System.currentTimeMillis()
+        val every = Prefs.resetHours(this) * 3_600_000L
+        if (nowMs - Prefs.resetLast(this) < every) return
+        if (pendingNotices.isNotEmpty() || autoBlocker() != null) return
+        Prefs.setResetLast(this, nowMs)
+        showAuto("⏰", WorldWatch.resetReminder(nowMs))
+    }
+
+    /** Dice algo por iniciativa propia: al chat con su ícono, en voz si está prendida, si no en subtítulo. */
+    private fun showAuto(icon: String, text: String) {
+        lastAutoSpeech = SystemClock.elapsedRealtime()
+        if (panelView == null) panelView = buildPanel()
+        addMessage("$icon $text", fromUser = false)
+        val speak = Prefs.voiceEnabled(this) && voiceIn?.isListening != true && !busy
+        if (speak) voiceOut?.speak(text)
+        else if (panel == null) showSubtitleTimed("$icon " + OrdisText.forSpeech(text))
+        if (panel == null && bubbleState == BubbleState.NORMAL) pulseBubble(whileSpeaking = speak)
     }
 
     private fun toast(msg: String) {
