@@ -39,6 +39,13 @@ internal class RobotSpeaker(
     @Volatile var broken = false
         private set
     @Volatile private var alive = true
+    /** Hay una oración sintetizándose o sonando ahora mismo. */
+    @Volatile private var synthBusy = false
+    @Volatile private var playBusy = false
+
+    /** true mientras haya algo por decir (encolado, sintetizándose o sonando). */
+    val isActive: Boolean
+        get() = synthBusy || playBusy || synthQueue.isNotEmpty() || playQueue.isNotEmpty()
 
     private class Job(val gen: Int, val text: String, val glitch: Boolean)
     private sealed class Play(val gen: Int) {
@@ -79,17 +86,22 @@ internal class RobotSpeaker(
         while (alive) {
             val job = (try { synthQueue.poll(500, TimeUnit.MILLISECONDS) } catch (e: InterruptedException) { null }) ?: continue
             if (job.gen != gen.get()) continue
-            val pcm = runCatching { synthesize(job) }.onFailure { Log.w(TAG, "robot synth", it) }.getOrNull()
-            if (job.gen != gen.get()) continue
-            if (pcm != null) {
-                failures = 0
-                val intensity = Prefs.robotIntensity(appCtx) / 100f
-                val out = runCatching { RobotDsp.process(pcm, intensity, job.glitch) }.getOrNull()
-                if (out != null) { playQueue.offer(Play.Pcm(job.gen, out, pcm.sampleRate)); continue }
+            synthBusy = true
+            try {
+                val pcm = runCatching { synthesize(job) }.onFailure { Log.w(TAG, "robot synth", it) }.getOrNull()
+                if (job.gen != gen.get()) continue
+                if (pcm != null) {
+                    failures = 0
+                    val intensity = Prefs.robotIntensity(appCtx) / 100f
+                    val out = runCatching { RobotDsp.process(pcm, intensity, job.glitch) }.getOrNull()
+                    if (out != null) { playQueue.offer(Play.Pcm(job.gen, out, pcm.sampleRate)); continue }
+                }
+                failures++
+                if (failures >= 2) broken = true
+                playQueue.offer(Play.Fallback(job.gen, job.text))
+            } finally {
+                synthBusy = false
             }
-            failures++
-            if (failures >= 2) broken = true
-            playQueue.offer(Play.Fallback(job.gen, job.text))
         }
     }
 
@@ -125,11 +137,16 @@ internal class RobotSpeaker(
             if (g != lastGen) { cutAudio(); lastGen = g }
             val item = (try { playQueue.poll(40, TimeUnit.MILLISECONDS) } catch (e: InterruptedException) { null }) ?: continue
             if (item.gen != gen.get()) continue
-            when (item) {
-                is Play.Pcm -> runCatching { writePcm(item) }.onFailure {
-                    Log.w(TAG, "robot play", it); releaseTrack()
+            playBusy = true
+            try {
+                when (item) {
+                    is Play.Pcm -> runCatching { writePcm(item) }.onFailure {
+                        Log.w(TAG, "robot play", it); releaseTrack()
+                    }
+                    is Play.Fallback -> playFallback(item)
                 }
-                is Play.Fallback -> playFallback(item)
+            } finally {
+                playBusy = false
             }
         }
         releaseTrack()

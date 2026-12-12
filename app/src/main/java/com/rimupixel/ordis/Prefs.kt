@@ -16,6 +16,9 @@ object Prefs {
     private const val KEY_TIMINGS = "show_timings"
     private const val KEY_ROBOT = "robot_effect"
     private const val KEY_ROBOT_INTENSITY = "robot_intensity"
+    private const val KEY_LORE = "lore_enabled"
+    private const val KEY_LORE_INTERVAL = "lore_interval_min"
+    private const val KEY_LORE_RECENT = "lore_recent_titles"
 
     const val PRESET_FAST = "fast"
     const val PRESET_BALANCED = "balanced"
@@ -26,6 +29,11 @@ object Prefs {
     const val TTS_MIN = 0.7f
     const val TTS_MAX = 1.5f
     const val ROBOT_INTENSITY_DEFAULT = 60
+
+    /** Opciones de intervalo de la «Charla de Ordis», en minutos. */
+    val LORE_INTERVALS = listOf(2, 5, 10, 15)
+    const val LORE_INTERVAL_DEFAULT = 5
+    private const val LORE_RECENT_MAX = 40
 
     fun apiKey(ctx: Context): String =
         ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(KEY_API, "")?.trim().orEmpty()
@@ -121,6 +129,35 @@ object Prefs {
 
     fun setRobotIntensity(ctx: Context, value: Int) {
         ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putInt(KEY_ROBOT_INTENSITY, value.coerceIn(0, 100)).apply()
+    }
+
+    /** «Charla de Ordis (lore)»: datos curiosos cada tanto mientras la burbuja está activa; por defecto sí. */
+    fun loreEnabled(ctx: Context): Boolean =
+        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(KEY_LORE, true)
+
+    fun setLoreEnabled(ctx: Context, value: Boolean) {
+        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean(KEY_LORE, value).apply()
+    }
+
+    /** Minutos entre datos (2, 5, 10 o 15; por defecto 5). */
+    fun loreIntervalMin(ctx: Context): Int {
+        val v = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).getInt(KEY_LORE_INTERVAL, LORE_INTERVAL_DEFAULT)
+        return if (v in LORE_INTERVALS) v else LORE_INTERVAL_DEFAULT
+    }
+
+    fun setLoreIntervalMin(ctx: Context, value: Int) {
+        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit()
+            .putInt(KEY_LORE_INTERVAL, if (value in LORE_INTERVALS) value else LORE_INTERVAL_DEFAULT).apply()
+    }
+
+    /** Últimos títulos de la wiki usados (más nuevo al final), para no repetir. */
+    fun loreRecent(ctx: Context): List<String> =
+        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(KEY_LORE_RECENT, "").orEmpty()
+            .split('\n').filter { it.isNotBlank() }
+
+    fun addLoreRecent(ctx: Context, title: String) {
+        val list = (loreRecent(ctx).filter { it != title } + title).takeLast(LORE_RECENT_MAX)
+        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(KEY_LORE_RECENT, list.joinToString("\n")).apply()
     }
 
     /** Sólo guarda nombres de modelo válidos (ej. gemini-flash-latest); cualquier otra cosa queda vacía. */

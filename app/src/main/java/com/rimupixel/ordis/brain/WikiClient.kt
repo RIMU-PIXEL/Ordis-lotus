@@ -37,6 +37,34 @@ object WikiClient {
         return Page(title, cleanup(text).take(maxChars))
     }
 
+    /**
+     * Para la «Charla de Ordis»: extracto en texto plano de una página, priorizando las secciones
+     * «Lore» o «Trivia» (al azar si hay ambas). Si la sección es larga, arranca en un párrafo al azar
+     * para variar el dato. Devuelve null si no hay texto.
+     */
+    fun fetchLoreExtract(title: String, maxChars: Int = 1500, random: kotlin.random.Random = kotlin.random.Random): Page? {
+        val full = fetchExtract(title)?.let { cleanup(it) }
+        if (full.isNullOrBlank()) return null
+        val sections = listOf("Lore", "Trivia").mapNotNull { section(full, it) }.filter { it.length >= 250 }
+        val body = if (sections.isNotEmpty()) sections[random.nextInt(sections.size)] else full
+        var start = 0
+        if (body.length > maxChars + 300) {
+            val limit = body.length - maxChars
+            val breaks = Regex("\n+").findAll(body).map { it.range.last + 1 }.filter { it in 1..limit }.toList()
+            if (breaks.isNotEmpty() && random.nextBoolean()) start = breaks[random.nextInt(breaks.size)]
+        }
+        val text = body.substring(start).replace(Regex("(?m)^=+\\s*([^=]+?)\\s*=+\\s*$"), "$1:").trim().take(maxChars)
+        return if (text.isBlank()) null else Page(title, text)
+    }
+
+    /** Texto de la sección "== name ==" (con sus subsecciones) hasta la próxima sección de nivel 2. */
+    private fun section(extract: String, name: String): String? {
+        val m = Regex("(?m)^==\\s*${Regex.escape(name)}\\s*==\\s*$").find(extract) ?: return null
+        val rest = extract.substring(m.range.last + 1)
+        val next = Regex("(?m)^==[^=].*==\\s*$").find(rest)
+        return (if (next != null) rest.substring(0, next.range.first) else rest).trim()
+    }
+
     private fun fetchExtract(title: String): String? {
         val url = API.toHttpUrl().newBuilder()
             .addQueryParameter("action", "query")

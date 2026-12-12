@@ -4,7 +4,7 @@
 
 > Proyecto de fans, sin afiliación con Digital Extremes. Warframe y Ordis son marcas de Digital Extremes.
 
-## Qué hace (Etapa 2 · v0.2.1)
+## Qué hace (Etapa 2 · v0.4.0)
 
 - **Burbuja flotante** que se dibuja encima de cualquier app (incluido el juego). La arrastrás y se pega al borde.
 - **Panel de chat** compacto: tocás la burbuja, escribís la pregunta y Ordis contesta. Se cierra con ✕, con Atrás o tocando de nuevo la burbuja.
@@ -23,6 +23,7 @@
   - **Mejor pronunciación:** antes de leer, Ordis limpia el texto (sólo para la voz, el chat no cambia): junta los tartamudeos («S-sssiistemas» → «sistemas»), lee las MAYÚSCULAS como palabras normales, saca símbolos (#, /, |, ~…), lee «x2» como «por dos» y «%» como «por ciento», y usa un diccionario de nombres de Warframe (Grineer, Tenno, Orokin, Kuva, Steel Path, Prime…) escritos para que el TTS en español los diga bien. El diccionario está en `voice/Pronunciation.kt` y es fácil de ampliar.
   - **Efecto Ordis (robot) (v0.3.1):** en «Voz de Ordis» hay un interruptor (activado por defecto) y una barra «Intensidad» (0–100, por defecto 60). Con el efecto, cada oración se sintetiza a un audio temporal y se procesa en el teléfono (modulación en anillo, resonancia metálica corta, filtro de graves y limitador; a veces un pequeño *glitch* en las exclamaciones en MAYÚSCULAS) para sonar como un cefalón. Mientras suena una oración ya se prepara la siguiente; si algo falla, Ordis vuelve solo a la voz normal. «Probar» también usa el efecto.
   - Para más voces: **Ajustes → Sistema → Idiomas → Texto a voz (Google) → Instalar datos de voz → Español**, y después volvé a abrir Ordis.
+- **Charla de Ordis (lore) (v0.4.0):** con la burbuja activa, Ordis te cuenta solo, cada 2 / 5 / 10 / 15 minutos (por defecto 5), un dato curioso de lore sacado de la wiki (Orokin, Zariman, Entrati, Sentients, facciones, cefalones, Warframes…). Aparece en el chat con 📜 y lo dice en voz alta si la voz está prendida; con el panel cerrado la burbuja late mientras habla. Espera si estás preguntando, si Ordis está hablando, si el micrófono escucha o si tocaste algo en el último minuto, y no repite los últimos 40 temas. Se activa/desactiva en la app (sección «Charla de Ordis»), donde también está «Contame algo ahora». Usa una sola llamada a Gemini por intervalo; si se alcanza el límite gratuito, espera el doble.
 
 ## Instalación
 

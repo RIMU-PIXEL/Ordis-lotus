@@ -47,6 +47,12 @@ class VoiceOutput(context: Context, private val onReady: ((VoiceOutput) -> Unit)
 
     val isReady: Boolean get() = ready
 
+    /** true si Ordis está hablando (o tiene oraciones pendientes), con o sin efecto robot. */
+    val isSpeaking: Boolean
+        get() = pending != null ||
+            robot?.isActive == true ||
+            (ready && runCatching { tts.isSpeaking }.getOrDefault(false))
+
     private fun installListener() {
         runCatching {
             tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {

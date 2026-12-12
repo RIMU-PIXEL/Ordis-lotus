@@ -231,6 +231,84 @@
             android:textColor="#AAE6F4F7"
             android:textSize="12sp" />
 
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:text="Charla de Ordis"
+            android:textColor="@color/ordis_gold"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+
+        <androidx.appcompat.widget.SwitchCompat
+            android:id="@+id/switchLore"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:minHeight="48dp"
+            android:text="Charla de Ordis (lore)"
+            android:textColor="@color/ordis_text" />
+
+        <TextView
+            android:id="@+id/txtLoreInterval"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Cada cuánto cuenta un dato:"
+            android:textColor="@color/ordis_text" />
+
+        <RadioGroup
+            android:id="@+id/groupLoreInterval"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <RadioButton
+                android:id="@+id/radioLore2"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="2 min"
+                android:textColor="@color/ordis_text" />
+
+            <RadioButton
+                android:id="@+id/radioLore5"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="5 min"
+                android:textColor="@color/ordis_text" />
+
+            <RadioButton
+                android:id="@+id/radioLore10"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="10 min"
+                android:textColor="@color/ordis_text" />
+
+            <RadioButton
+                android:id="@+id/radioLore15"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="15 min"
+                android:textColor="@color/ordis_text" />
+        </RadioGroup>
+
+        <Button
+            android:id="@+id/btnLoreNow"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Contame algo ahora" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="Con la burbuja activa, Ordis cuenta cada tanto un dato curioso de la wiki (📜 en el chat, y en voz alta si la voz está prendida). Espera si estás preguntando, hablando o tocando la burbuja."
+            android:textColor="#AAE6F4F7"
+            android:textSize="12sp" />
+
         <Button
             android:id="@+id/btnBubble"
             android:layout_width="match_parent"
@@ -242,7 +320,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="24dp"
-            android:text="v0.3.0 · Ordis no está afiliado a Digital Extremes. Datos: wiki.warframe.com y warframestat.us."
+            android:text="v0.4.0 · Ordis no está afiliado a Digital Extremes. Datos: wiki.warframe.com y warframestat.us."
             android:textColor="#88E6F4F7"
             android:textSize="12sp" />
     </LinearLayout>

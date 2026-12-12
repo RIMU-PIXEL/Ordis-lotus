@@ -39,15 +39,20 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
+import androidx.core.widget.doAfterTextChanged
 import androidx.core.content.ContextCompat
 import com.rimupixel.ordis.brain.Http
 import com.rimupixel.ordis.brain.OrdisBrain
+import com.rimupixel.ordis.brain.OrdisLore
 import com.rimupixel.ordis.voice.VoiceInput
 import com.rimupixel.ordis.voice.VoiceOutput
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
@@ -64,6 +69,13 @@ class BubbleService : Service() {
             private set
 
         const val ACTION_STOP = "com.rimupixel.ordis.STOP"
+        /** «Contame algo ahora» desde la app: un dato de lore ya mismo. */
+        const val ACTION_LORE_NOW = "com.rimupixel.ordis.LORE_NOW"
+        /** Si el Operador tocó algo hace menos de esto, la charla espera. */
+        private const val LORE_QUIET_MS = 60_000L
+        /** Reintento cuando un tick se posterga (pregunta en curso, voz, micrófono, interacción). */
+        private const val LORE_RETRY_MS = 60_000L
+        private const val LORE_MANUAL_MIN_GAP_MS = 10_000L
         private const val HOLD_THRESHOLD_MS = 400L
         private const val CHANNEL_ID = "ordis_bubble"
         private const val NOTIF_ID = 1
@@ -94,6 +106,19 @@ class BubbleService : Service() {
     private var micDownAt = 0L
     private var micIgnoreUp = false
 
+    // ---- Charla de Ordis (lore) ----
+    /** Última interacción del Operador con la burbuja o el panel (elapsedRealtime). */
+    private var lastInteraction = 0L
+    private var loreJob: Job? = null
+    private var loreInFlight = false
+    /** Último pedido de lore a Gemini (automático o manual): como mucho uno por intervalo. */
+    private var lastLoreAttempt = 0L
+    private var lastManualLore = 0L
+    /** 1 normal; 2 tras un 429 (se duplica la espera hasta el próximo dato exitoso). */
+    private var loreBackoff = 1
+    private var pulseAnim: ValueAnimator? = null
+    private var pulseJob: Job? = null
+
     private val brain by lazy {
         OrdisBrain({ Prefs.apiKey(applicationContext) }, { Prefs.model(applicationContext) })
     }
@@ -111,6 +136,15 @@ class BubbleService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        if (intent?.action == ACTION_LORE_NOW) {
+            if (bubble == null) {
+                // El servicio no estaba andando: no levantamos la burbuja por esto.
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            loreNow()
+            return START_STICKY
+        }
         startInForeground()
         if (!Settings.canDrawOverlays(this)) {
             stopSelf()
@@ -125,13 +159,16 @@ class BubbleService : Service() {
             }
         }
         isRunning = true
+        startLoreLoop()
         return START_STICKY
     }
 
     override fun onDestroy() {
         isRunning = false
         hasMicType = false
+        stopPulse()
         scope.cancel()
+        loreJob = null
         voiceIn?.release()
         voiceIn = null
         voiceOut?.shutdown()
@@ -236,6 +273,7 @@ class BubbleService : Service() {
         view.setOnTouchListener { _, ev ->
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    markInteraction()
                     startX = bubbleParams.x; startY = bubbleParams.y
                     touchX = ev.rawX; touchY = ev.rawY
                     dragging = false
@@ -284,6 +322,8 @@ class BubbleService : Service() {
     // ---------- Panel de chat ----------
 
     private fun togglePanel() {
+        markInteraction()
+        stopPulse()
         if (panel == null) showPanel() else hidePanel()
     }
 
@@ -388,6 +428,7 @@ class BubbleService : Service() {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             imeOptions = EditorInfo.IME_ACTION_SEND
             maxLines = 3
+            doAfterTextChanged { markInteraction() }
             setOnEditorActionListener { _, actionId, event ->
                 if (actionId == EditorInfo.IME_ACTION_SEND ||
                     (event != null && event.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN)
@@ -485,6 +526,7 @@ class BubbleService : Service() {
     private val sentenceEnd = Regex("[.!?…]+[*\"»)\\]]*\\s+|\\n+")
 
     private fun send() {
+        markInteraction()
         if (busy) return
         val q = input.text.toString().trim()
         if (q.isEmpty()) return
@@ -567,11 +609,12 @@ class BubbleService : Service() {
         minWidth = 0
         minimumWidth = 0
         setPadding(dp(8), paddingTop, dp(8), paddingBottom)
-        setOnClickListener { onClick() }
+        setOnClickListener { markInteraction(); onClick() }
     }
 
     /** Mantener apretado para hablar; un toque corto deja el micrófono abierto hasta tocar de nuevo. */
     private fun onMicTouch(v: View, ev: MotionEvent): Boolean {
+        markInteraction()
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 val vin = voiceIn
@@ -645,6 +688,160 @@ class BubbleService : Service() {
         if (!::micBtn.isInitialized) return
         micBtn.text = if (listening) "⏺" else "🎤"
         if (listening) input.hint = "Escuchando…" else input.hint = "Preguntale a Ordis…"
+    }
+
+    // ---------- Charla de Ordis (lore) ----------
+
+    private fun markInteraction() {
+        lastInteraction = SystemClock.elapsedRealtime()
+    }
+
+    private fun loreIntervalMs(): Long = Prefs.loreIntervalMin(this) * 60_000L * loreBackoff
+
+    /**
+     * Temporizador: revisa cada 30 s como mucho (así un cambio de intervalo en la app se nota),
+     * y dispara cuando pasó un intervalo desde el último pedido. Si algo lo impide, reintenta en 60 s.
+     */
+    private fun startLoreLoop() {
+        if (loreJob?.isActive == true) return
+        loreJob = scope.launch {
+            lastLoreAttempt = SystemClock.elapsedRealtime() // el primer dato llega después de un intervalo
+            var retryAt = 0L
+            while (isActive) {
+                val now = SystemClock.elapsedRealtime()
+                if (!Prefs.loreEnabled(this@BubbleService) || Prefs.apiKey(this@BubbleService).isBlank()) {
+                    // Apagada (o sin key): al prenderla espera un intervalo completo.
+                    lastLoreAttempt = now
+                    retryAt = 0L
+                    delay(30_000L)
+                    continue
+                }
+                val due = maxOf(lastLoreAttempt + loreIntervalMs(), retryAt)
+                if (now < due) {
+                    delay(minOf(due - now, 30_000L))
+                    continue
+                }
+                val why = loreBlocker()
+                if (why != null) {
+                    Log.i("OrdisLore", "dato postergado: $why")
+                    retryAt = now + LORE_RETRY_MS
+                    continue
+                }
+                retryAt = 0L
+                runLore(manual = false)
+            }
+        }
+    }
+
+    /** Motivo para postergar el dato automático, o null si se puede hablar. */
+    private fun loreBlocker(): String? {
+        val now = SystemClock.elapsedRealtime()
+        return when {
+            loreInFlight -> "ya hay un dato en camino"
+            busy -> "pregunta en curso"
+            voiceIn?.isListening == true -> "micrófono escuchando"
+            voiceOut?.isSpeaking == true -> "Ordis está hablando"
+            now - lastInteraction < LORE_QUIET_MS -> "interacción reciente"
+            else -> null
+        }
+    }
+
+    /** Botón «Contame algo ahora» de la app. */
+    private fun loreNow() {
+        val now = SystemClock.elapsedRealtime()
+        when {
+            Prefs.apiKey(this).isBlank() -> toast("Ordis necesita una API key de Gemini para contar datos.")
+            loreInFlight -> toast("Ordis ya está buscando un dato, Operador…")
+            busy -> toast("Ordis está respondiendo una pregunta; probá en un momento.")
+            now - lastManualLore < LORE_MANUAL_MIN_GAP_MS -> toast("Un segundo, Operador: Ordis está ordenando sus bancos de memoria.")
+            else -> {
+                lastManualLore = now
+                toast("Ordis está revisando sus bancos de memoria…")
+                scope.launch { runLore(manual = true) }
+            }
+        }
+    }
+
+    /** Un pedido de lore (una sola llamada a Gemini como mucho). */
+    private suspend fun runLore(manual: Boolean) {
+        if (loreInFlight) return
+        loreInFlight = true
+        val started = SystemClock.elapsedRealtime()
+        lastLoreAttempt = started
+        try {
+            val result = OrdisLore.generate(
+                Prefs.apiKey(this), Prefs.model(this), Prefs.loreRecent(this)
+            )
+            when (result) {
+                is OrdisLore.Result.Line -> {
+                    loreBackoff = 1
+                    Prefs.addLoreRecent(this, result.title)
+                    // Si mientras tanto el Operador empezó a usar a Ordis, el dato automático se descarta.
+                    val interrupted = busy || voiceIn?.isListening == true || lastInteraction > started
+                    if (!manual && interrupted) {
+                        Log.i("OrdisLore", "dato descartado: el Operador está usando a Ordis")
+                    } else {
+                        Log.i("OrdisLore", "dato de «${result.title}»")
+                        showLore(result.text)
+                    }
+                }
+                OrdisLore.Result.RateLimited -> {
+                    loreBackoff = 2
+                    if (manual) toast("Se alcanzó el límite gratuito de Gemini; Ordis va a esperar más entre datos.")
+                }
+                is OrdisLore.Result.Skip -> {
+                    Log.i("OrdisLore", "dato omitido: ${result.reason}")
+                    if (manual) toast("Ordis no encontró un dato esta vez. Probá de nuevo en un rato.")
+                }
+            }
+        } finally {
+            loreInFlight = false
+        }
+    }
+
+    /** Muestra el dato en el chat (con 📜, no se lee el ícono) y lo dice en voz alta si la voz está activa. */
+    private fun showLore(text: String) {
+        if (panelView == null) panelView = buildPanel()
+        addMessage("📜 $text", fromUser = false)
+        val speak = Prefs.voiceEnabled(this) && voiceIn?.isListening != true && !busy
+        if (speak) voiceOut?.speak(text)
+        if (panel == null) pulseBubble(whileSpeaking = speak)
+    }
+
+    /** Late la burbuja (escala y transparencia) mientras Ordis habla con el panel cerrado. */
+    private fun pulseBubble(whileSpeaking: Boolean) {
+        val v = bubble ?: return
+        stopPulse()
+        pulseAnim = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 450
+            repeatMode = ValueAnimator.REVERSE
+            repeatCount = ValueAnimator.INFINITE
+            addUpdateListener {
+                val f = it.animatedValue as Float
+                v.scaleX = 1f - 0.14f * f
+                v.scaleY = 1f - 0.14f * f
+                v.alpha = 1f - 0.4f * f
+            }
+            start()
+        }
+        pulseJob = scope.launch {
+            val t0 = SystemClock.elapsedRealtime()
+            delay(3_000L) // mínimo (y margen para que arranque la voz)
+            while (whileSpeaking && voiceOut?.isSpeaking == true && SystemClock.elapsedRealtime() - t0 < 45_000L) {
+                delay(250L)
+            }
+            pulseAnim?.cancel()
+            pulseAnim = null
+            bubble?.let { b -> b.scaleX = 1f; b.scaleY = 1f; b.alpha = 1f }
+        }
+    }
+
+    private fun stopPulse() {
+        pulseJob?.cancel()
+        pulseJob = null
+        pulseAnim?.cancel()
+        pulseAnim = null
+        bubble?.let { b -> b.scaleX = 1f; b.scaleY = 1f; b.alpha = 1f }
     }
 
     private fun toast(msg: String) {

@@ -138,6 +138,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         setupVoiceSection()
+        setupLoreSection()
         requestStartupPermissions()
     }
 
@@ -236,6 +237,38 @@ class MainActivity : AppCompatActivity() {
             VoiceOutput(this) { v -> runOnUiThread { populateVoices(v) } }
         }.getOrNull()
         if (voice == null) txtVoiceStatus.text = "Este teléfono no tiene motor de texto a voz."
+    }
+
+    // ---- Charla de Ordis ----
+
+    private fun setupLoreSection() {
+        val switchLore = findViewById<SwitchCompat>(R.id.switchLore)
+        val group = findViewById<RadioGroup>(R.id.groupLoreInterval)
+        val ids = mapOf(2 to R.id.radioLore2, 5 to R.id.radioLore5, 10 to R.id.radioLore10, 15 to R.id.radioLore15)
+        fun enableInterval(on: Boolean) {
+            for (i in 0 until group.childCount) group.getChildAt(i).isEnabled = on
+            findViewById<TextView>(R.id.txtLoreInterval).alpha = if (on) 1f else 0.5f
+        }
+        switchLore.isChecked = Prefs.loreEnabled(this)
+        group.check(ids[Prefs.loreIntervalMin(this)] ?: R.id.radioLore5)
+        enableInterval(switchLore.isChecked)
+        switchLore.setOnCheckedChangeListener { _, on ->
+            Prefs.setLoreEnabled(this, on)
+            enableInterval(on)
+        }
+        group.setOnCheckedChangeListener { _, id ->
+            ids.entries.firstOrNull { it.value == id }?.let { Prefs.setLoreIntervalMin(this, it.key) }
+        }
+        findViewById<Button>(R.id.btnLoreNow).setOnClickListener {
+            if (!BubbleService.isRunning) {
+                Toast.makeText(this, "Primero iniciá la burbuja, Operador.", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            val ok = runCatching {
+                startService(Intent(this, BubbleService::class.java).setAction(BubbleService.ACTION_LORE_NOW))
+            }.isSuccess
+            if (!ok) Toast.makeText(this, "No se pudo hablar con la burbuja.", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun populateVoices(v: VoiceOutput) {
