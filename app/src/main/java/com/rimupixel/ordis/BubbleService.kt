@@ -12,6 +12,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.content.res.Configuration
+import android.graphics.Rect
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
@@ -93,7 +95,8 @@ class BubbleService : Service() {
     private lateinit var bubbleParams: WindowManager.LayoutParams
     private lateinit var bubbleIcon: ImageView
     private lateinit var bubbleRing: GradientDrawable
-    private lateinit var tabView: View
+    private lateinit var tabView: FrameLayout
+    private lateinit var tabStrip: View
     private var bubbleSize = 0
 
     /** Estado de la burbuja: normal, fantasma (casi invisible en el lugar) o pestaña (pegada al borde). */
@@ -264,8 +267,55 @@ class BubbleService : Service() {
 
     private val overlayType = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
 
-    private fun screenWidth() = resources.displayMetrics.widthPixels
-    private fun screenHeight() = resources.displayMetrics.heightPixels
+    /**
+     * Tamaño REAL de la pantalla (con la zona de la cámara y las barras del sistema). displayMetrics
+     * las descuenta, y en horizontal la burbuja/pestaña quedaba flotando lejos del borde.
+     */
+    private fun screenBounds(): Rect =
+        if (Build.VERSION.SDK_INT >= 30) wm.currentWindowMetrics.bounds
+        else {
+            val m = android.util.DisplayMetrics()
+            @Suppress("DEPRECATION") wm.defaultDisplay.getRealMetrics(m)
+            Rect(0, 0, m.widthPixels, m.heightPixels)
+        }
+
+    private fun screenWidth() = screenBounds().width()
+    private fun screenHeight() = screenBounds().height()
+
+    /** Que la ventana de la burbuja pueda llegar hasta el borde físico, aunque ahí esté la cámara. */
+    private fun WindowManager.LayoutParams.allowCutout() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+        } else if (Build.VERSION.SDK_INT >= 28) {
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
+    }
+
+    /** Al girar la pantalla, la pestaña vuelve a su borde y la burbuja no queda afuera. */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        val v = bubble ?: return
+        when (bubbleState) {
+            BubbleState.TAB -> {
+                bubbleParams.x = if (tabOnLeft) 0 else screenWidth() - bubbleParams.width
+                bubbleParams.y = bubbleParams.y.coerceIn(0, maxOf(0, screenHeight() - bubbleParams.height))
+                restoreX = if (tabOnLeft) 0 else screenWidth() - bubbleSize
+                restoreY = restoreY.coerceIn(0, maxOf(0, screenHeight() - bubbleSize))
+            }
+            BubbleState.GHOST -> {
+                bubbleParams.x = bubbleParams.x.coerceIn(0, maxOf(0, screenWidth() - bubbleParams.width))
+                bubbleParams.y = bubbleParams.y.coerceIn(0, maxOf(0, screenHeight() - bubbleParams.height))
+                restoreX = restoreX.coerceIn(0, maxOf(0, screenWidth() - bubbleSize))
+                restoreY = restoreY.coerceIn(0, maxOf(0, screenHeight() - bubbleSize))
+            }
+            BubbleState.NORMAL -> {
+                val onLeft = bubbleParams.x + bubbleSize / 2 < screenWidth() / 2
+                bubbleParams.x = if (onLeft) 0 else screenWidth() - bubbleSize
+                bubbleParams.y = bubbleParams.y.coerceIn(0, maxOf(0, screenHeight() - bubbleSize))
+            }
+        }
+        runCatching { wm.updateViewLayout(v, bubbleParams) }
+    }
 
     // ---------- Burbuja ----------
 
@@ -285,12 +335,15 @@ class BubbleService : Service() {
             setPadding(dp(6), dp(6), dp(6), dp(6))
             background = bubbleRing
         }
-        tabView = View(this).apply {
+        // Pestaña: tirita fina pegada al borde (lo que se ve) dentro de una zona táctil un poco más ancha.
+        tabStrip = View(this).apply {
             background = GradientDrawable().apply {
-                cornerRadius = dp(7).toFloat()
+                cornerRadius = dp(3).toFloat()
                 setColor(gold)
-                setStroke(dp(1), ContextCompat.getColor(this@BubbleService, R.color.ordis_bg))
             }
+        }
+        tabView = FrameLayout(this).apply {
+            addView(tabStrip, FrameLayout.LayoutParams(dp(5), FrameLayout.LayoutParams.MATCH_PARENT, Gravity.END))
             visibility = View.GONE
         }
         val view = FrameLayout(this).apply {
@@ -308,6 +361,7 @@ class BubbleService : Service() {
             gravity = Gravity.TOP or Gravity.START
             x = screenWidth() - size
             y = screenHeight() / 3
+            allowCutout()
         }
 
         val slop = ViewConfiguration.get(this).scaledTouchSlop
@@ -450,12 +504,18 @@ class BubbleService : Service() {
                 tabView.visibility = View.GONE
             }
             BubbleState.TAB -> {
-                val w = dp(14); val h = dp(64)
+                val w = dp(16); val h = dp(56)
+                (tabStrip.layoutParams as FrameLayout.LayoutParams).gravity = if (tabOnLeft) Gravity.START else Gravity.END
+                tabStrip.requestLayout()
                 bubbleParams.width = w; bubbleParams.height = h
                 bubbleParams.x = if (tabOnLeft) 0 else screenWidth() - w
                 bubbleParams.y = (restoreY + (size - h) / 2).coerceIn(0, maxOf(0, screenHeight() - h))
                 bubbleIcon.visibility = View.GONE
                 tabView.visibility = View.VISIBLE
+                // Que el gesto "Atrás" del borde no se coma el toque sobre la pestaña.
+                if (Build.VERSION.SDK_INT >= 29) runCatching {
+                    tabView.systemGestureExclusionRects = listOf(Rect(0, 0, w, h))
+                }
             }
         }
         bubbleState = state
@@ -470,7 +530,7 @@ class BubbleService : Service() {
     private fun baseAlpha(): Float = when {
         pttActive || voiceIn?.isListening == true -> 1f
         bubbleState == BubbleState.GHOST -> GHOST_ALPHA
-        bubbleState == BubbleState.TAB -> 0.85f
+        bubbleState == BubbleState.TAB -> 0.6f
         else -> 1f
     }
 
