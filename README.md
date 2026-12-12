@@ -41,7 +41,7 @@ Requiere Android 8.0 (API 26) o superior.
 
 La key queda guardada solo en tu teléfono (no se sube a ningún lado salvo a la API de Google al preguntar). El plan gratuito tiene límites por minuto y por día; si los pasás, Ordis te avisa.
 
-El modelo por defecto es `gemini-flash-latest`. Si Google lo retira, la app busca sola otro modelo flash disponible para tu clave. Dejá el campo «Modelo» vacío salvo que quieras forzar uno (ej. `gemini-2.5-flash`).
+Desde v0.3.0 el modelo por defecto es **Rápido** (`gemini-flash-lite-latest`); también podés elegir **Equilibrado** (`gemini-flash-latest`) o escribir uno **Personalizado** (ej. `gemini-2.5-flash`). Si Google retira el modelo, la app busca sola otro flash disponible para tu clave. Las respuestas llegan en streaming (el texto aparece y se lee en voz alta oración por oración) y, con «Mostrar tiempos», debajo de cada respuesta ves cuánto tardó la wiki y Gemini.
 
 ## Permisos
 

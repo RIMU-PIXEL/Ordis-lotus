@@ -11,6 +11,8 @@ import android.view.View
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.CheckBox
+import android.widget.RadioGroup
 import android.widget.EditText
 import android.widget.SeekBar
 import android.widget.Spinner
@@ -19,7 +21,6 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import com.rimupixel.ordis.brain.GeminiClient
 import com.rimupixel.ordis.voice.VoiceOutput
 import java.util.Locale
 
@@ -33,6 +34,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var txtMicStatus: TextView
     private lateinit var editApiKey: EditText
     private lateinit var editModel: EditText
+    private lateinit var groupModel: RadioGroup
     private lateinit var spinnerVoice: Spinner
     private lateinit var txtVoiceStatus: TextView
     private lateinit var seekRate: SeekBar
@@ -57,8 +59,28 @@ class MainActivity : AppCompatActivity() {
         editApiKey = findViewById(R.id.editApiKey)
         editModel = findViewById(R.id.editModel)
 
-        editModel.hint = GeminiClient.DEFAULT_MODEL
-        editModel.setText(Prefs.model(this))
+        groupModel = findViewById(R.id.groupModel)
+        editModel.setText(Prefs.customModel(this))
+        groupModel.check(
+            when (Prefs.modelPreset(this)) {
+                Prefs.PRESET_BALANCED -> R.id.radioBalanced
+                Prefs.PRESET_CUSTOM -> R.id.radioCustom
+                else -> R.id.radioFast
+            }
+        )
+        editModel.isEnabled = groupModel.checkedRadioButtonId == R.id.radioCustom
+        groupModel.setOnCheckedChangeListener { _, id ->
+            editModel.isEnabled = id == R.id.radioCustom
+            // Los presets se aplican al instante; el personalizado al tocar Guardar.
+            when (id) {
+                R.id.radioFast -> Prefs.setModelPreset(this, Prefs.PRESET_FAST)
+                R.id.radioBalanced -> Prefs.setModelPreset(this, Prefs.PRESET_BALANCED)
+            }
+        }
+
+        val checkTimings = findViewById<CheckBox>(R.id.checkTimings)
+        checkTimings.isChecked = Prefs.showTimings(this)
+        checkTimings.setOnCheckedChangeListener { _, on -> Prefs.setShowTimings(this, on) }
 
         btnOverlay.setOnClickListener {
             val intent = Intent(
@@ -78,7 +100,20 @@ class MainActivity : AppCompatActivity() {
                 Prefs.setApiKey(this, key)
                 editApiKey.setText("")
             }
-            Prefs.setModel(this, editModel.text.toString())
+            val custom = editModel.text.toString()
+            Prefs.setModel(this, custom)
+            Prefs.setModelPreset(
+                this,
+                when (groupModel.checkedRadioButtonId) {
+                    R.id.radioBalanced -> Prefs.PRESET_BALANCED
+                    R.id.radioCustom -> if (Prefs.customModel(this).isNotBlank()) Prefs.PRESET_CUSTOM else Prefs.PRESET_FAST
+                    else -> Prefs.PRESET_FAST
+                }
+            )
+            if (groupModel.checkedRadioButtonId == R.id.radioCustom && Prefs.customModel(this).isBlank()) {
+                groupModel.check(R.id.radioFast)
+                Toast.makeText(this, "Nombre de modelo vacío o inválido: uso el modo Rápido.", Toast.LENGTH_LONG).show()
+            }
             Toast.makeText(this, "Guardado. ¡Ordis está encantado!", Toast.LENGTH_SHORT).show()
             refreshUi()
         }

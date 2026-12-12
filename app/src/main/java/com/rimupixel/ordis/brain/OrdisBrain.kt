@@ -36,11 +36,37 @@ class OrdisBrain(private val apiKeyProvider: () -> String, private val modelProv
         """.trimIndent()
     }
 
-    /** Pregunta principal. Siempre devuelve un texto apto para mostrar en el chat. */
-    suspend fun ask(question: String): String = withContext(Dispatchers.IO) {
+    /** Respuesta final con los tiempos medidos (ms; -1 = no aplica). */
+    data class Reply(
+        val text: String,
+        val wikiMs: Long = -1,
+        val firstTextMs: Long = -1,
+        val totalMs: Long = -1,
+        val ok: Boolean = false,
+    ) {
+        /** "⏱ wiki 0,8 s · Gemini 1º texto 1,9 s · total 4,2 s" */
+        fun timingLine(): String? {
+            if (totalMs < 0) return null
+            val loc = java.util.Locale("es", "AR")
+            fun s(ms: Long) = String.format(loc, "%.1f s", ms / 1000.0)
+            val parts = mutableListOf<String>()
+            if (wikiMs >= 0) parts.add("wiki ${s(wikiMs)}")
+            if (firstTextMs >= 0) parts.add("Gemini 1º texto ${s(firstTextMs)}")
+            parts.add("total ${s(totalMs)}")
+            return "⏱ " + parts.joinToString(" · ")
+        }
+    }
+
+    /**
+     * Pregunta principal. Siempre devuelve un texto apto para mostrar en el chat.
+     * [onPartial] recibe el texto acumulado mientras Gemini lo va generando (desde un hilo de fondo).
+     */
+    suspend fun ask(question: String, onPartial: ((String) -> Unit)? = null): Reply = withContext(Dispatchers.IO) {
+        val t0 = System.nanoTime()
+        fun since(t: Long) = (System.nanoTime() - t) / 1_000_000
         val key = apiKeyProvider()
         if (key.isBlank()) {
-            return@withContext "Operador... Ordis no tiene una API key de Gemini. Abrí la app Ordis, pegá tu key (es gratis en aistudio.google.com) y tocá Guardar."
+            return@withContext Reply("Operador... Ordis no tiene una API key de Gemini. Abrí la app Ordis, pegá tu key (es gratis en aistudio.google.com) y tocá Guardar.")
         }
         val gemini = GeminiClient(key, modelProvider())
         val liveKeys = WorldStateClient.relevantKeys(question)
@@ -51,6 +77,7 @@ class OrdisBrain(private val apiKeyProvider: () -> String, private val modelProv
             val l = async { liveContext(liveKeys) }
             w.await() to l.await()
         }
+        val wikiMs = since(t0)
         val context = wiki + live
 
         val userText = buildString {
@@ -60,21 +87,29 @@ class OrdisBrain(private val apiKeyProvider: () -> String, private val modelProv
         }
 
         val turns = history.toList() + GeminiClient.Turn("user", userText)
-        try {
-            val answer = gemini.generate(SYSTEM_INSTRUCTION, turns)
+        val tg = System.nanoTime()
+        var firstMs = -1L
+        val reply = try {
+            val answer = gemini.generateStream(SYSTEM_INSTRUCTION, turns, maxOutputTokens = 700) { acc ->
+                if (firstMs < 0) firstMs = since(tg)
+                onPartial?.invoke(acc)
+            }
+            if (firstMs < 0) firstMs = since(tg) // sin streaming (respaldo): primer texto = respuesta completa
             // Guardamos la pregunta sin el contexto para no inflar el historial.
             remember(GeminiClient.Turn("user", question))
             remember(GeminiClient.Turn("model", answer))
-            answer
+            Reply(answer, wikiMs, firstMs, since(t0), ok = true)
         } catch (e: GeminiClient.GeminiException) {
             Log.w(TAG, "gemini falló", e)
-            friendlyGeminiError(e)
+            Reply(friendlyGeminiError(e), wikiMs, firstMs, since(t0))
         } catch (e: IOException) {
-            "Operador... *¡CONEXIÓN PERDIDA!* La conexión falló. Revisá tu internet e intentá de nuevo."
+            Reply("Operador... *¡CONEXIÓN PERDIDA!* La conexión falló. Revisá tu internet e intentá de nuevo.", wikiMs, firstMs, since(t0))
         } catch (e: Exception) {
             Log.e(TAG, "error inesperado", e)
-            "Ordis tuvo un... *bzzt*... error inesperado: ${e.message ?: e.javaClass.simpleName}"
+            Reply("Ordis tuvo un... *bzzt*... error inesperado: ${e.message ?: e.javaClass.simpleName}", wikiMs, firstMs, since(t0))
         }
+        reply.timingLine()?.let { Log.i(TAG, "$it (modelo ${modelProvider().ifBlank { GeminiClient.DEFAULT_MODEL }})") }
+        reply
     }
 
     /**
@@ -93,9 +128,11 @@ class OrdisBrain(private val apiKeyProvider: () -> String, private val modelProv
                 val t = englishSearchTerms(gemini, question)
                 if (t.isNotBlank() && !t.equals(q.full, ignoreCase = true)) titles = WikiClient.search(t)
             }
+            // Si el primer título coincide claramente con la pregunta, no hace falta una segunda página.
+            val wanted = if (titles.isNotEmpty() && clearlyMatches(titles[0], question, q)) 1 else 2
             val pages = coroutineScope {
-                titles.take(2).mapIndexed { i, t ->
-                    async { runCatching { WikiClient.fetchPage(t, if (i == 0) 2500 else 1200) }.getOrNull() }
+                titles.take(wanted).mapIndexed { i, t ->
+                    async { runCatching { WikiClient.fetchPage(t, if (i == 0) 1800 else 900) }.getOrNull() }
                 }.awaitAll()
             }.filterNotNull()
             buildString {
@@ -105,6 +142,19 @@ class OrdisBrain(private val apiKeyProvider: () -> String, private val modelProv
             Log.w(TAG, "wiki falló", e)
             "(No se pudo consultar la wiki en este momento.)\n\n"
         }
+    }
+
+    private fun normTitle(s: String): String =
+        java.text.Normalizer.normalize(s.lowercase(), java.text.Normalizer.Form.NFD)
+            .replace(Regex("\\p{M}+"), "")
+            .replace(Regex("[^a-z0-9 ]+"), " ")
+            .replace(Regex("\\s+"), " ").trim()
+
+    /** true si el título aparece entero (como frase) en la pregunta o en los términos de búsqueda. */
+    private fun clearlyMatches(title: String, question: String, q: SearchTerms.Query): Boolean {
+        val t = normTitle(title)
+        if (t.length < 3) return false
+        return listOf(question, q.full, q.glossary).any { " ${normTitle(it)} ".contains(" $t ") }
     }
 
     private fun liveContext(keys: Set<String>): String {

@@ -20,6 +20,7 @@ import android.os.IBinder
 import android.os.SystemClock
 import android.provider.Settings
 import android.text.InputType
+import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
@@ -39,6 +40,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import com.rimupixel.ordis.brain.Http
 import com.rimupixel.ordis.brain.OrdisBrain
 import com.rimupixel.ordis.voice.VoiceInput
 import com.rimupixel.ordis.voice.VoiceOutput
@@ -295,6 +297,8 @@ class BubbleService : Service() {
             panel = null
             return
         }
+        // Abrimos las conexiones TLS mientras el Operador escribe.
+        runCatching { Http.prewarm() }
         if (messages.childCount == 0) {
             addMessage(
                 if (Prefs.apiKey(this).isBlank())
@@ -477,6 +481,9 @@ class BubbleService : Service() {
         return tv
     }
 
+    /** Fin de oración: . ! ? … (con cierres opcionales como * " ») seguido de espacio, o un salto de línea. */
+    private val sentenceEnd = Regex("[.!?…]+[*\"»)\\]]*\\s+|\\n+")
+
     private fun send() {
         if (busy) return
         val q = input.text.toString().trim()
@@ -486,18 +493,67 @@ class BubbleService : Service() {
         val pending = addMessage("Ordis está pensando… *bzzt*", fromUser = false)
         busy = true
         sendBtn.isEnabled = false
-        scope.launch {
-            val answer = try {
-                brain.ask(q)
-            } catch (e: Exception) {
-                "Ordis tuvo un error: ${e.message ?: e.javaClass.simpleName}"
-            }
-            pending.text = OrdisText.forDisplay(answer)
+        voiceOut?.stop()
+
+        // Estado del streaming (sólo se toca en el hilo principal).
+        var spokenUpTo = 0
+        var spokeAny = false
+        var lastText = ""
+        fun canSpeak() = Prefs.voiceEnabled(this@BubbleService) && voiceIn?.isListening != true
+        fun speakUpTo(text: String, end: Int) {
+            if (end <= spokenUpTo) return
+            val piece = text.substring(spokenUpTo, end)
+            spokenUpTo = end
+            if (piece.isBlank() || !canSpeak()) return
+            voiceOut?.speakSentence(piece, flush = !spokeAny)
+            spokeAny = true
+        }
+        fun onPartialMain(acc: String) {
+            if (!busy) return
+            lastText = acc
+            pending.text = OrdisText.forDisplay(acc)
             scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
+            // Leemos cada oración completa apenas llega.
+            var end = spokenUpTo
+            for (m in sentenceEnd.findAll(acc, spokenUpTo)) end = m.range.last + 1
+            speakUpTo(acc, end)
+        }
+
+        scope.launch {
+            val reply = try {
+                brain.ask(q) { acc -> pending.post { onPartialMain(acc) } }
+            } catch (e: Exception) {
+                OrdisBrain.Reply("Ordis tuvo un error: ${e.message ?: e.javaClass.simpleName}")
+            }
+            // Algún pedazo puede seguir encolado en post(): con busy=false se ignora y acá queda el texto final.
+            val answer = reply.text
+            pending.text = OrdisText.forDisplay(answer)
             busy = false
             sendBtn.isEnabled = true
-            if (Prefs.voiceEnabled(this@BubbleService) && voiceIn?.isListening != true) voiceOut?.speak(answer)
+            if (answer.startsWith(lastText.take(spokenUpTo))) {
+                speakUpTo(answer, answer.length) // resto final (o todo, si no hubo streaming)
+            } else if (!spokeAny && canSpeak()) {
+                voiceOut?.speak(answer)
+            }
+            if (Prefs.showTimings(this@BubbleService)) reply.timingLine()?.let { addTimingLine(it) }
+            reply.timingLine()?.let { Log.i("OrdisTiming", it) }
+            scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
         }
+    }
+
+    /** Línea chica y gris debajo de la respuesta de Ordis. */
+    private fun addTimingLine(text: String) {
+        val tv = TextView(this).apply {
+            this.text = text
+            textSize = 11f
+            setTextColor(Color.argb(170, 180, 190, 200))
+            setPadding(dp(10), dp(2), dp(10), 0)
+        }
+        messages.addView(
+            tv,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                .apply { gravity = Gravity.START }
+        )
     }
 
     // ---------- Voz ----------

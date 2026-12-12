@@ -1,6 +1,7 @@
 package com.rimupixel.ordis
 
 import android.content.Context
+import com.rimupixel.ordis.brain.GeminiClient
 
 /** Preferencias locales. La API key vive sólo en el teléfono (SharedPreferences privadas). */
 object Prefs {
@@ -11,6 +12,12 @@ object Prefs {
     private const val KEY_VOICE_NAME = "tts_voice_name"
     private const val KEY_RATE = "tts_rate"
     private const val KEY_PITCH = "tts_pitch"
+    private const val KEY_PRESET = "model_preset"
+    private const val KEY_TIMINGS = "show_timings"
+
+    const val PRESET_FAST = "fast"
+    const val PRESET_BALANCED = "balanced"
+    const val PRESET_CUSTOM = "custom"
 
     const val RATE_DEFAULT = 1.0f
     const val PITCH_DEFAULT = 1.0f
@@ -24,11 +31,47 @@ object Prefs {
         ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(KEY_API, value.trim()).apply()
     }
 
-    fun model(ctx: Context): String =
+    /**
+     * Preset de modelo: "fast" (gemini-flash-lite-latest, predeterminado), "balanced" (gemini-flash-latest)
+     * o "custom" (lo que escribió el Operador). Migración desde v0.2.x: sin modelo guardado → rápido;
+     * gemini-flash-latest escrito a mano → equilibrado; cualquier otro → personalizado.
+     */
+    fun modelPreset(ctx: Context): String {
+        val sp = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+        sp.getString(KEY_PRESET, null)?.let { return it }
+        val saved = sp.getString(KEY_MODEL, "")?.trim().orEmpty()
+        return when {
+            saved.isEmpty() -> PRESET_FAST
+            saved == GeminiClient.BALANCED_MODEL -> PRESET_BALANCED
+            else -> PRESET_CUSTOM
+        }
+    }
+
+    fun setModelPreset(ctx: Context, value: String) {
+        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(KEY_PRESET, value).apply()
+    }
+
+    /** Modelo personalizado escrito a mano ("" = ninguno). */
+    fun customModel(ctx: Context): String =
         ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(KEY_MODEL, "")?.trim().orEmpty()
+
+    /** Modelo efectivo según el preset. */
+    fun model(ctx: Context): String = when (modelPreset(ctx)) {
+        PRESET_BALANCED -> GeminiClient.BALANCED_MODEL
+        PRESET_CUSTOM -> customModel(ctx).ifBlank { GeminiClient.DEFAULT_MODEL }
+        else -> GeminiClient.FAST_MODEL
+    }
 
     fun setModel(ctx: Context, value: String) {
         ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(KEY_MODEL, cleanModel(value)).apply()
+    }
+
+    /** Mostrar la línea de tiempos (⏱) debajo de cada respuesta; por ahora sí por defecto. */
+    fun showTimings(ctx: Context): Boolean =
+        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(KEY_TIMINGS, true)
+
+    fun setShowTimings(ctx: Context, value: Boolean) {
+        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean(KEY_TIMINGS, value).apply()
     }
 
     /** Voz de Ordis (TTS) activada; por defecto sí. */

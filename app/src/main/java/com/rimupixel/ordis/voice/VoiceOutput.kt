@@ -26,8 +26,9 @@ class VoiceOutput(context: Context, private val onReady: ((VoiceOutput) -> Unit)
         if (status == TextToSpeech.SUCCESS) {
             ready = true
             applySettings()
-            pending?.let { speak(it) }
+            val p = pending
             pending = null
+            p?.let { speak(it) }
             runCatching { onReady?.invoke(this) }
         } else {
             Log.w(TAG, "TTS no disponible (status=$status)")
@@ -82,6 +83,27 @@ class VoiceOutput(context: Context, private val onReady: ((VoiceOutput) -> Unit)
         val chunks = chunk(text, max)
         chunks.forEachIndexed { i, c ->
             tts.speak(c, if (i == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD, null, "ordis-$i")
+        }
+    }
+
+    private var seq = 0
+
+    /**
+     * Para el streaming: lee una oración apenas está completa. [flush]=true corta lo anterior
+     * (primera oración de una respuesta); si no, se encola detrás (QUEUE_ADD).
+     */
+    fun speakSentence(raw: String, flush: Boolean) {
+        if (!ready) {
+            pending = if (flush || pending == null) raw else pending + " " + raw
+            return
+        }
+        val text = Pronunciation.forTts(OrdisText.forSpeech(raw))
+        if (text.isBlank()) return
+        if (flush) applySettings()
+        val max = runCatching { TextToSpeech.getMaxSpeechInputLength() }.getOrDefault(4000).coerceAtMost(3900)
+        chunk(text, max).forEachIndexed { i, c ->
+            val mode = if (flush && i == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+            tts.speak(c, mode, null, "ordis-s${seq++}")
         }
     }
 
