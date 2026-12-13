@@ -117,6 +117,8 @@ class BubbleService : Service() {
     /** Estado de la burbuja: normal, fantasma (casi invisible en el lugar) o pestaña (pegada al borde). */
     private enum class BubbleState { NORMAL, GHOST, TAB }
     private var bubbleState = BubbleState.NORMAL
+    /** Estados cuyo cartel de ayuda ya se mostró (una vez por estado y por sesión). */
+    private val stateHintsShown = mutableSetOf<BubbleState>()
     /** Posición de la burbuja normal antes de esconderla (para volver al mismo lugar). */
     private var restoreX = 0
     private var restoreY = 0
@@ -556,7 +558,7 @@ class BubbleService : Service() {
         bubbleState = state
         v.alpha = baseAlpha()
         runCatching { wm.updateViewLayout(v, bubbleParams) }
-        if (state != BubbleState.NORMAL) toast(
+        if (state != BubbleState.NORMAL && stateHintsShown.add(state)) toast(
             if (state == BubbleState.GHOST) "Ordis en modo fantasma: tocá el mismo lugar para verlo. Mantené para hablarle."
             else "Ordis quedó como pestaña en el borde: tocala o arrastrala para sacarlo."
         )

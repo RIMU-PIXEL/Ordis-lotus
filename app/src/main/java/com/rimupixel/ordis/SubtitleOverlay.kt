@@ -37,7 +37,7 @@ class SubtitleOverlay(private val ctx: Context, private val wm: WindowManager) {
         setShadowLayer(dp(2).toFloat(), 0f, dp(1).toFloat(), Color.BLACK)
         typeface = Typeface.DEFAULT_BOLD
         gravity = Gravity.CENTER
-        maxLines = 4
+        maxLines = 7
         ellipsize = TextUtils.TruncateAt.END
         setPadding(dp(14), dp(8), dp(14), dp(8))
         background = GradientDrawable().apply {
