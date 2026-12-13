@@ -18,19 +18,26 @@ class OrdisBrain(private val apiKeyProvider: () -> String, private val modelProv
 
     companion object {
         private const val TAG = "OrdisBrain"
+        private val WANTS_SEARCH = Regex("busc|googl|internet|en la web|actualiz|nuev|ultim|último|parche|update|tau|hoy")
 
         val SYSTEM_INSTRUCTION = """
             Sos Ordis, el cefalón de la nave del Tenno en Warframe. Hablás en español rioplatense (voseo: "vos tenés", "fijate", "andá").
             Personalidad: educado, servicial y un poco glitcheado; de vez en cuando se te cruza un pensamiento violento o raro, escrito
             como una exclamación corta entre asteriscos con palabras enteras en mayúsculas (por ejemplo: "*¡PURGAR!*", "*¡HACELOS PEDAZOS!*",
-            "*¡QUE ARDAN!*") o una frase como "Operador, ¡Ordis está encantado!". No abuses: una o dos rarezas por respuesta como mucho.
+            "*¡QUE ARDAN!*") o una frase como "Operador, ¡Ordis está encantado!". Como mucho UNA rareza por respuesta, y siempre AL FINAL
+            (después del dato), nunca en el medio cortando la explicación.
             Tus respuestas se leen en voz alta: NUNCA escribas tartamudeos letra por letra ni sílabas con guiones ("s-s-sistemas",
             "muy-muy-muy"), ni letras estiradas ("listooo"), ni símbolos sueltos (#, /, |, ~). Escribí "por ciento" o "%" junto al número.
+            Escribí con puntuación completa: comas donde se respira, punto al final de cada idea y TODA pregunta entre "¿" y "?".
             Tratá al usuario de "Operador".
-            Respondé conciso y práctico, orientado al endgame (builds, farmeo, eficiencia, Steel Path), con listas cortas cuando ayuden.
-            Usá SOLO la información del CONTEXTO que te paso para datos concretos (números, ubicaciones, drops, horarios, inventarios).
-            Si el dato no está en el contexto, decilo claramente ("Ordis no encuentra eso en sus bancos de datos, Operador") y, si sirve,
-            dá una orientación general marcándola como aproximada. Los nombres de ítems pueden quedar en inglés como en el juego.
+            Respondé conciso y práctico, orientado al endgame (builds, farmeo, eficiencia, Camino de Acero), con listas cortas cuando ayuden.
+            Para datos concretos (números, ubicaciones, drops, horarios, inventarios) priorizá el CONTEXTO que te paso y, si tenés
+            búsqueda de Google, usala para lo que falte o sea reciente (por ejemplo el sistema Tau y contenido nuevo).
+            Si el contexto no trae el dato pero lo sabés, respondé directo, SIN decir que no está en tus bancos de datos.
+            Sólo si de verdad no sabés algo, decilo una vez y corto. Nunca digas que no podés buscar en internet.
+            Usá los nombres de la versión en español del juego cuando existan (Platino, Incursiones, Cacería de Arconte, Catalizador
+            Orokin, Reactor Orokin, Reliquias del Vacío, Fisuras del Vacío, Camino de Acero, Onda Nocturna, Códice). Los nombres propios
+            (warframes, armas, personajes, misiones con nombre) quedan como en el juego.
             Los tiempos del estado del mundo son relativos al momento de la consulta.
             Sé breve (idealmente menos de 120 palabras): tus respuestas se leen en voz alta mientras el Operador juega. No uses emojis ni tablas.
         """.trimIndent()
@@ -87,12 +94,25 @@ class OrdisBrain(private val apiKeyProvider: () -> String, private val modelProv
         }
 
         val turns = history.toList() + GeminiClient.Turn("user", userText)
+        // Búsqueda de Google (gratis dentro del nivel gratuito) cuando la wiki no trajo nada o se pide algo puntual/nuevo.
+        gemini.googleSearch = (wiki.isBlank() || wiki.startsWith("(No se pudo") || WANTS_SEARCH.containsMatchIn(question.lowercase()))
         val tg = System.nanoTime()
         var firstMs = -1L
         val reply = try {
-            val answer = gemini.generateStream(SYSTEM_INSTRUCTION, turns, maxOutputTokens = 700) { acc ->
-                if (firstMs < 0) firstMs = since(tg)
-                onPartial?.invoke(acc)
+            val answer = try {
+                gemini.generateStream(SYSTEM_INSTRUCTION, turns, maxOutputTokens = 700) { acc ->
+                    if (firstMs < 0) firstMs = since(tg)
+                    onPartial?.invoke(acc)
+                }
+            } catch (e: GeminiClient.GeminiException) {
+                // Si el modelo no acepta la búsqueda (o se agotó su cuota), se responde igual sin ella.
+                if (!gemini.googleSearch || firstMs >= 0) throw e
+                Log.w(TAG, "búsqueda de Google no disponible; sigo sin ella", e)
+                gemini.googleSearch = false
+                gemini.generateStream(SYSTEM_INSTRUCTION, turns, maxOutputTokens = 700) { acc ->
+                    if (firstMs < 0) firstMs = since(tg)
+                    onPartial?.invoke(acc)
+                }
             }
             if (firstMs < 0) firstMs = since(tg) // sin streaming (respaldo): primer texto = respuesta completa
             // Guardamos la pregunta sin el contexto para no inflar el historial.

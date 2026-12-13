@@ -131,6 +131,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 ContextCompat.startForegroundService(this, Intent(this, BubbleService::class.java))
                 btnBubble.postDelayed({ refreshUi() }, 300)
+                askBatteryExemption()
             }
         }
 
@@ -451,6 +452,23 @@ class MainActivity : AppCompatActivity() {
     private fun refreshServiceMicType() {
         if (Build.VERSION.SDK_INT >= 34 && BubbleService.isRunning && !BubbleService.hasMicType && hasMic()) {
             runCatching { ContextCompat.startForegroundService(this, Intent(this, BubbleService::class.java)) }
+        }
+    }
+
+    private var batteryAsked = false
+
+    /** Pide que Android no duerma a Ordis (Motorola y otros cortan servicios en segundo plano). Una vez por apertura. */
+    private fun askBatteryExemption() {
+        if (batteryAsked) return
+        val pm = getSystemService(android.os.PowerManager::class.java) ?: return
+        if (pm.isIgnoringBatteryOptimizations(packageName)) return
+        batteryAsked = true
+        runCatching {
+            startActivity(
+                Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, android.net.Uri.parse("package:$packageName"))
+            )
+        }.onFailure {
+            runCatching { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
         }
     }
 

@@ -11,11 +11,25 @@ android {
         applicationId = "com.rimupixel.ordis"
         minSdk = 26
         targetSdk = 34
-        versionCode = 10
-        versionName = "0.6.0"
+        versionCode = 11
+        versionName = "0.7.0"
+    }
+
+    // Llave fija: cada build del CI sale firmada igual, así se actualiza encima sin desinstalar.
+    signingConfigs {
+        getByName("debug") {
+            storeFile = rootProject.file("keystore/ordis-debug.p12")
+            storePassword = "ordisdebug"
+            keyAlias = "ordis"
+            keyPassword = "ordisdebug"
+            storeType = "pkcs12"
+        }
     }
 
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("debug")
+        }
         release {
             isMinifyEnabled = false
         }

@@ -175,24 +175,58 @@ class VoiceOutput(context: Context, private val onReady: ((VoiceOutput) -> Unit)
      * El subtítulo va sólo con el primer pedazo de la oración.
      */
     private fun speakOne(display: String, raw: String, flush: Boolean): Boolean {
-        val text = Pronunciation.forTts(display)
-        if (text.isBlank()) return false
         val max = runCatching { TextToSpeech.getMaxSpeechInputLength() }.getOrDefault(4000).coerceAtMost(3900)
-        val parts = chunk(text, max)
-        val sub = display.replace('\n', ' ').trim()
+        // Cada oración se parte en sus comas: cada pedazo lleva su subtítulo y una micropausa al final.
+        val pieces = chunk(display, max).flatMap { clauses(it) }
+            .map { c -> Triple(Pronunciation.forTts(askMarks(c)), c.replace('\n', ' ').trim(), pauseFor(c)) }
+            .filter { it.first.isNotBlank() }
+        if (pieces.isEmpty()) return false
         val r = robotOrNull()
         if (r != null) {
-            parts.forEachIndexed { i, c -> r.enqueue(c, raw, if (i == 0) sub else "") }
+            pieces.forEach { (tts, sub, pause) -> r.enqueue(tts, raw, sub, pause) }
             return true
         }
         if (flush) subtitleById.clear() // lo encolado antes se corta y nunca empieza
-        parts.forEachIndexed { i, c ->
+        pieces.forEachIndexed { i, (c, sub, pause) ->
             val mode = if (flush && i == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
             val id = "ordis-s${seq++}"
-            if (i == 0) subtitleById[id] = sub
+            subtitleById[id] = sub
             tts.speak(c, mode, null, id)
+            if (pause > 0) runCatching { tts.playSilentUtterance(pause.toLong(), TextToSpeech.QUEUE_ADD, "ordis-p${seq++}") }
         }
         return true
+    }
+
+    /** Parte en las comas (no las preguntas: se perdería la entonación). Junta pedazos muy cortos. */
+    private fun clauses(text: String): List<String> {
+        val t = text.trim()
+        if (t.endsWith("?") || t.length < 40) return listOf(t)
+        val out = mutableListOf<String>()
+        val sb = StringBuilder()
+        for (p in t.split(Regex("(?<=,)\\s+"))) {
+            if (sb.isNotEmpty()) sb.append(' ')
+            sb.append(p)
+            if (sb.length >= MIN_CLAUSE) { out.add(sb.toString()); sb.clear() }
+        }
+        if (sb.isNotEmpty()) {
+            if (out.isNotEmpty() && sb.length < MIN_CLAUSE) out[out.lastIndex] = out.last() + " " + sb else out.add(sb.toString())
+        }
+        return out
+    }
+
+    /** Si una pregunta no trae "¿", se la agrega para que el TTS la entone como pregunta. */
+    private fun askMarks(s: String): String {
+        val t = s.trim()
+        return if (t.endsWith("?") && '¿' !in t) "¿$t" else t
+    }
+
+    private fun pauseFor(c: String): Int {
+        val last = c.trimEnd().lastOrNull() ?: return 0
+        return when (last) {
+            ',', ';' -> PAUSE_COMMA_MS
+            '.', '!', '?', '…', ':' -> PAUSE_STOP_MS
+            else -> PAUSE_COMMA_MS
+        }
     }
 
     fun stop() {
@@ -225,6 +259,10 @@ class VoiceOutput(context: Context, private val onReady: ((VoiceOutput) -> Unit)
 
     companion object {
         private const val TAG = "OrdisVoice"
+        /** Micropausas pedidas por Ivan: ~200 ms en comas, ~400 ms en puntos. */
+        const val PAUSE_COMMA_MS = 200
+        const val PAUSE_STOP_MS = 400
+        private const val MIN_CLAUSE = 18
 
         /** Prefijos de voces de Google que suelen ser masculinas (heurística, puede variar por versión). */
         private val LIKELY_MALE = listOf("es-us-x-esd", "es-es-x-eed", "es-es-x-eef")

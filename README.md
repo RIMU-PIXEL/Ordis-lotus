@@ -4,7 +4,9 @@
 
 > Proyecto de fans, sin afiliación con Digital Extremes. Warframe y Ordis son marcas de Digital Extremes.
 
-## Qué hace (Etapa 3 · v0.6.0)
+## Qué hace (Etapa 3 · v0.7.0)
+
+**Novedades v0.7.0:** se actualiza encima sin desinstalar (firma fija desde esta versión), micropausas al hablar (comas ~200 ms, puntos ~400 ms), preguntas con entonación de pregunta, nombres del juego en español y glosario de pronunciación ampliado, búsqueda de Google cuando la wiki no alcanza (sistema Tau y contenido nuevo), subtítulos por frase y pedido de "batería sin restricciones".
 
 - **Burbuja flotante** que se dibuja encima de cualquier app (incluido el juego). La arrastrás y se pega al borde.
 - **Panel de chat** compacto: tocás la burbuja, escribís la pregunta y Ordis contesta. Se cierra con ✕, con Atrás o tocando de nuevo la burbuja.

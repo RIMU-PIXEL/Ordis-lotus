@@ -49,20 +49,21 @@ internal class RobotSpeaker(
     val isActive: Boolean
         get() = synthBusy || playBusy || synthQueue.isNotEmpty() || playQueue.isNotEmpty()
 
-    private class Job(val gen: Int, val text: String, val glitch: Boolean, val display: String)
+    private class Job(val gen: Int, val text: String, val glitch: Boolean, val display: String, val pauseMs: Int = 0)
     private sealed class Play(val gen: Int, val display: String) {
         class Pcm(gen: Int, display: String, val data: ShortArray, val rate: Int) : Play(gen, display)
-        class Fallback(gen: Int, display: String, val text: String) : Play(gen, display)
+        class Fallback(gen: Int, display: String, val text: String, val pauseMs: Int = 0) : Play(gen, display)
     }
 
     private val synthQueue = LinkedBlockingQueue<Job>()
     private val playQueue = LinkedBlockingQueue<Play>()
 
     /** Encola una oración ya limpia para TTS. [rawForGlitch] es el texto original (para ver si trae MAYÚSCULAS!). */
-    fun enqueue(ttsText: String, rawForGlitch: String, display: String = "") {
+    fun enqueue(ttsText: String, rawForGlitch: String, display: String = "", pauseMs: Int = 0) {
         if (ttsText.isBlank()) return
-        val glitch = CAPS_EXCLAIM.containsMatchIn(rawForGlitch) && Random.nextFloat() < GLITCH_PROB
-        synthQueue.offer(Job(gen.get(), ttsText, glitch, display))
+        // El glitch sólo en el pedazo que trae el grito en MAYÚSCULAS, no en toda la respuesta.
+        val glitch = CAPS_EXCLAIM.containsMatchIn(display.ifBlank { rawForGlitch }) && Random.nextFloat() < GLITCH_PROB
+        synthQueue.offer(Job(gen.get(), ttsText, glitch, display, pauseMs))
     }
 
     /** Corta todo: lo que suena, lo que se está sintetizando y lo encolado. */
@@ -96,11 +97,14 @@ internal class RobotSpeaker(
                     failures = 0
                     val intensity = Prefs.robotIntensity(appCtx) / 100f
                     val out = runCatching { RobotDsp.process(pcm, intensity, job.glitch) }.getOrNull()
-                    if (out != null) { playQueue.offer(Play.Pcm(job.gen, job.display, out, pcm.sampleRate)); continue }
+                    if (out != null) {
+                        val padded = if (job.pauseMs > 0) out.copyOf(out.size + pcm.sampleRate * job.pauseMs / 1000) else out
+                        playQueue.offer(Play.Pcm(job.gen, job.display, padded, pcm.sampleRate)); continue
+                    }
                 }
                 failures++
                 if (failures >= 2) broken = true
-                playQueue.offer(Play.Fallback(job.gen, job.display, job.text))
+                playQueue.offer(Play.Fallback(job.gen, job.display, job.text, job.pauseMs))
             } finally {
                 synthBusy = false
             }
@@ -228,6 +232,7 @@ internal class RobotSpeaker(
             if (rc != TextToSpeech.SUCCESS) return
             val timeoutMs = 10000L + item.text.length * 120L
             runCatching { waiter.get(timeoutMs, TimeUnit.MILLISECONDS) }
+            if (item.pauseMs > 0 && item.gen == gen.get()) try { Thread.sleep(item.pauseMs.toLong()) } catch (ie: InterruptedException) {}
         } finally {
             waiters.remove(id)
         }

@@ -31,6 +31,7 @@ object SearchTerms {
         "camino de acero" to "Steel Path", "camino del acero" to "Steel Path", "esencia de acero" to "Steel Essence",
         "ciclos" to "cycle", "ciclo" to "cycle", "clima" to "cycle",
         "onda nocturna" to "Nightwave",
+        "sistema tau" to "Tau System", "tau" to "Tau System",
         "invasiones" to "Invasion", "invasion" to "Invasion",
         "lich kuva" to "Kuva Lich", "liches" to "Kuva Lich", "liche" to "Kuva Lich",
         "hermanas de parvos" to "Sisters of Parvos", "hermana de parvos" to "Sisters of Parvos",

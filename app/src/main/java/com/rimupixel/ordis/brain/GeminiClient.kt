@@ -56,6 +56,9 @@ class GeminiClient(private val apiKey: String, model: String = DEFAULT_MODEL) {
     }
 
     private val requestedModel = sanitize(model)
+
+    /** Agrega la herramienta google_search al pedido (grounding). */
+    @Volatile var googleSearch = false
     private var modelName = discovered[requestedModel] ?: requestedModel
 
     class GeminiException(val code: Int, message: String) : IOException(message)
@@ -88,7 +91,9 @@ class GeminiClient(private val apiKey: String, model: String = DEFAULT_MODEL) {
             is Thinking.Budget -> gen.put("thinkingConfig", JSONObject().put("thinkingBudget", thinking.tokens))
             else -> {}
         }
-        return JSONObject()
+        val body = JSONObject()
+        if (googleSearch) body.put("tools", JSONArray().put(JSONObject().put("google_search", JSONObject())))
+        return body
             .put("system_instruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemInstruction))))
             .put("contents", contents)
             .put("generationConfig", gen)
