@@ -50,6 +50,7 @@ class OrdisBrain(private val apiKeyProvider: () -> String, private val modelProv
         val firstTextMs: Long = -1,
         val totalMs: Long = -1,
         val ok: Boolean = false,
+        val searched: Boolean = false,
     ) {
         /** "⏱ wiki 0,8 s · Gemini 1º texto 1,9 s · total 4,2 s" */
         fun timingLine(): String? {
@@ -59,6 +60,7 @@ class OrdisBrain(private val apiKeyProvider: () -> String, private val modelProv
             val parts = mutableListOf<String>()
             if (wikiMs >= 0) parts.add("wiki ${s(wikiMs)}")
             if (firstTextMs >= 0) parts.add("Gemini 1º texto ${s(firstTextMs)}")
+            if (searched) parts.add("Google")
             parts.add("total ${s(totalMs)}")
             return "⏱ " + parts.joinToString(" · ")
         }
@@ -118,7 +120,7 @@ class OrdisBrain(private val apiKeyProvider: () -> String, private val modelProv
             // Guardamos la pregunta sin el contexto para no inflar el historial.
             remember(GeminiClient.Turn("user", question))
             remember(GeminiClient.Turn("model", answer))
-            Reply(answer, wikiMs, firstMs, since(t0), ok = true)
+            Reply(answer, wikiMs, firstMs, since(t0), ok = true, searched = gemini.googleSearch)
         } catch (e: GeminiClient.GeminiException) {
             Log.w(TAG, "gemini falló", e)
             Reply(friendlyGeminiError(e), wikiMs, firstMs, since(t0))
@@ -140,7 +142,9 @@ class OrdisBrain(private val apiKeyProvider: () -> String, private val modelProv
         return try {
             val q = SearchTerms.build(question)
             if (q.full.isBlank()) return ""
-            var titles = WikiClient.search(q.full)
+            // Títulos exactos primero (nombres propios como "Brysko"), después la búsqueda general.
+            val exact = runCatching { WikiClient.existingTitles(q.titleCandidates) }.getOrDefault(emptyList())
+            var titles = (exact + WikiClient.search(q.full)).distinct()
             if (titles.isEmpty() && q.glossary.isNotBlank() && q.glossary != q.full) {
                 titles = WikiClient.search(q.glossary)
             }
@@ -149,7 +153,7 @@ class OrdisBrain(private val apiKeyProvider: () -> String, private val modelProv
                 if (t.isNotBlank() && !t.equals(q.full, ignoreCase = true)) titles = WikiClient.search(t)
             }
             // Si el primer título coincide claramente con la pregunta, no hace falta una segunda página.
-            val wanted = if (titles.isNotEmpty() && clearlyMatches(titles[0], question, q)) 1 else 2
+            val wanted = if (exact.size >= 2) 2 else if (titles.isNotEmpty() && clearlyMatches(titles[0], question, q)) 1 else 2
             val pages = coroutineScope {
                 titles.take(wanted).mapIndexed { i, t ->
                     async { runCatching { WikiClient.fetchPage(t, if (i == 0) 1800 else 900) }.getOrNull() }

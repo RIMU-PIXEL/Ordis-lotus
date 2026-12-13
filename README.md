@@ -4,7 +4,9 @@
 
 > Proyecto de fans, sin afiliación con Digital Extremes. Warframe y Ordis son marcas de Digital Extremes.
 
-## Qué hace (Etapa 3 · v0.7.0)
+## Qué hace (Etapa 3 · v0.7.1)
+
+**v0.7.1:** gritos con otro tono (más agudo y fuerte), la wiki encuentra nombres propios exactos (Brysko, armas exaltadas) y el tiempo de respuesta muestra «Google» cuando buscó en la web.
 
 **Novedades v0.7.0:** se actualiza encima sin desinstalar (firma fija desde esta versión), micropausas al hablar (comas ~200 ms, puntos ~400 ms), preguntas con entonación de pregunta, nombres del juego en español y glosario de pronunciación ampliado, búsqueda de Google cuando la wiki no alcanza (sistema Tau y contenido nuevo), subtítulos por frase y pedido de "batería sin restricciones".
 

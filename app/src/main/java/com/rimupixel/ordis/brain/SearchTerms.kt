@@ -13,6 +13,8 @@ object SearchTerms {
         val full: String,
         /** Sólo los términos del glosario (segundo intento). */
         val glossary: String,
+        /** Posibles títulos exactos: palabras sueltas y pares (para nombres propios como "Brysko"). */
+        val titleCandidates: List<String> = emptyList(),
     )
 
     /** Frases en español (minúscula, sin tildes) -> nombre en inglés de la wiki. */
@@ -31,6 +33,7 @@ object SearchTerms {
         "camino de acero" to "Steel Path", "camino del acero" to "Steel Path", "esencia de acero" to "Steel Essence",
         "ciclos" to "cycle", "ciclo" to "cycle", "clima" to "cycle",
         "onda nocturna" to "Nightwave",
+        "armas exaltadas" to "Exalted Weapon", "arma exaltada" to "Exalted Weapon",
         "sistema tau" to "Tau System", "tau" to "Tau System",
         "invasiones" to "Invasion", "invasion" to "Invasion",
         "lich kuva" to "Kuva Lich", "liches" to "Kuva Lich", "liche" to "Kuva Lich",
@@ -68,6 +71,12 @@ object SearchTerms {
         "salen", "aparece", "anda", "andan", "activo", "activa", "activas", "activos", "pasa", "otra", "otro",
     )
 
+    /** Palabras que existen como página pero casi nunca son lo que se pregunta. */
+    private val GENERIC = setOf(
+        "warframe", "warframes", "arma", "armas", "version", "tenes", "idea", "salio", "nuevo", "nueva", "sistema",
+        "mision", "misiones", "juego", "dato", "datos", "registros", "lore", "historia", "busca", "buscame", "google",
+    )
+
     fun norm(s: String): String =
         Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
 
@@ -80,11 +89,15 @@ object SearchTerms {
                 text = text.replace(" $es ", " ")
             }
         }
-        val rest = text.trim().split(' ')
+        val allRest = text.trim().split(' ')
             .filter { it.isNotBlank() && it !in STOPWORDS && it.length > 1 }
-            .take(5)
+        val rest = allRest.take(5)
+        val words = allRest.filter { it.length >= 4 && it !in GENERIC }
+        fun cap(w: String) = w.split(' ').joinToString(" ") { it.replaceFirstChar { c -> c.uppercase() } }
+        val pairs = words.zipWithNext { a, b -> cap("$a $b") }
+        val candidates = pairs + words.map { cap(it) } + english.filter { it.contains(' ') }
         val glossary = english.joinToString(" ")
         val full = (english + rest).joinToString(" ")
-        return Query(full.trim(), glossary.trim())
+        return Query(full.trim(), glossary.trim(), candidates)
     }
 }

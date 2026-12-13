@@ -29,6 +29,37 @@ object WikiClient {
         return out
     }
 
+    /** De los candidatos, devuelve los que son títulos reales de la wiki (siguiendo redirecciones), en el mismo orden. */
+    fun existingTitles(candidates: List<String>): List<String> {
+        val c = candidates.filter { it.isNotBlank() }.distinct().take(40)
+        if (c.isEmpty()) return emptyList()
+        val url = API.toHttpUrl().newBuilder()
+            .addQueryParameter("action", "query")
+            .addQueryParameter("titles", c.joinToString("|"))
+            .addQueryParameter("redirects", "1")
+            .addQueryParameter("format", "json")
+            .addQueryParameter("formatversion", "2")
+            .build().toString()
+        val q = JSONObject(Http.get(url)).optJSONObject("query") ?: return emptyList()
+        val map = HashMap<String, String>()
+        for (key in listOf("normalized", "redirects")) {
+            val arr = q.optJSONArray(key) ?: continue
+            for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { map[it.optString("from")] = it.optString("to") }
+        }
+        val found = HashSet<String>()
+        q.optJSONArray("pages")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val pg = arr.optJSONObject(i) ?: continue
+                if (!pg.has("missing") && !pg.has("invalid")) found.add(pg.optString("title"))
+            }
+        }
+        return c.mapNotNull { orig ->
+            var t = orig
+            repeat(3) { map[t]?.let { t = it } }
+            t.takeIf { it in found }
+        }.distinct()
+    }
+
     /** Intenta un extracto en texto plano; si la wiki no tiene TextExtracts, usa el wikitext. */
     fun fetchPage(title: String, maxChars: Int = MAX_CHARS_PER_PAGE): Page? {
         val extract = runCatching { fetchExtract(title) }.getOrNull()

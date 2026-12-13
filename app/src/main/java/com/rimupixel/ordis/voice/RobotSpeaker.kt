@@ -98,6 +98,7 @@ internal class RobotSpeaker(
                     val intensity = Prefs.robotIntensity(appCtx) / 100f
                     val out = runCatching { RobotDsp.process(pcm, intensity, job.glitch) }.getOrNull()
                     if (out != null) {
+                        if (CAPS_EXCLAIM.containsMatchIn(job.display)) boost(out)
                         val padded = if (job.pauseMs > 0) out.copyOf(out.size + pcm.sampleRate * job.pauseMs / 1000) else out
                         playQueue.offer(Play.Pcm(job.gen, job.display, padded, pcm.sampleRate)); continue
                     }
@@ -118,7 +119,18 @@ internal class RobotSpeaker(
         waiters[id] = waiter
         try {
             val params = Bundle()
-            val rc = tts.synthesizeToFile(job.text, params, file, id)
+            // Gritos en MAYÚSCULAS con "¡...!": más agudo, un toque más rápido y más fuerte (ver writePcm/padding).
+            val shout = CAPS_EXCLAIM.containsMatchIn(job.display)
+            if (shout) {
+                runCatching { tts.setPitch(Prefs.pitch(appCtx) * SHOUT_PITCH) }
+                runCatching { tts.setSpeechRate(Prefs.speechRate(appCtx) * SHOUT_RATE) }
+            }
+            val rc = try { tts.synthesizeToFile(job.text, params, file, id) } finally {
+                if (shout) {
+                    runCatching { tts.setPitch(Prefs.pitch(appCtx)) }
+                    runCatching { tts.setSpeechRate(Prefs.speechRate(appCtx)) }
+                }
+            }
             if (rc != TextToSpeech.SUCCESS) return null
             val timeoutMs = 6000L + job.text.length * 60L
             val ok = runCatching { waiter.get(timeoutMs, TimeUnit.MILLISECONDS) }.getOrDefault(false)
@@ -255,6 +267,19 @@ internal class RobotSpeaker(
         private const val TAG = "OrdisRobot"
         private const val GLITCH_PROB = 0.25f
         /** Exclamaciones en mayúsculas al estilo Ordis: "¡OPERADOR!", "SISTEMAS!". */
+        private const val SHOUT_PITCH = 1.22f
+        private const val SHOUT_RATE = 1.08f
+        private const val SHOUT_GAIN = 1.35f
+
+        /** Sube el volumen del grito con un limitador suave (sin saturar feo). */
+        private fun boost(a: ShortArray) {
+            for (i in a.indices) {
+                val x = a[i] / 32768f * SHOUT_GAIN
+                val y = x / (1f + 0.35f * kotlin.math.abs(x))
+                a[i] = (y.coerceIn(-1f, 1f) * 32767f).toInt().toShort()
+            }
+        }
+
         private val CAPS_EXCLAIM = Regex("[A-ZÁÉÍÓÚÑ]{3,}[^a-záéíóúñ]{0,3}!")
     }
 }
