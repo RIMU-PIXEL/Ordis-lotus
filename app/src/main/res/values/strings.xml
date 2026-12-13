@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Ordis</string>
+    <string name="a11y_label">Ordis: Mirá Ordis</string>
+    <string name="a11y_description">Permite que Ordis saque una captura de pantalla sólo cuando decís «Mirá Ordis». No lee ni guarda nada más, y no corta las grabaciones de pantalla.</string>
 </resources>

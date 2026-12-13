@@ -891,8 +891,17 @@ class BubbleService : Service() {
         val look = lookMatch != null
         val lookQuestion = if (look) q.substring(lookMatch!!.range.last + 1).trim()
             .ifBlank { "¿Qué ves en mi pantalla y qué me recomendás?" } else q
-        if (look && !capture.isActive) {
-            if (Build.VERSION.SDK_INT < 21) return
+        if (look && !OrdisEyeService.isOn && Build.VERSION.SDK_INT >= 30) {
+            addMessage(q, fromUser = true)
+            addMessage("Operador, para mirar tu pantalla activá «Ordis: Mirá Ordis» en Accesibilidad (una sola vez y queda). Si aparece bloqueado, andá a Info de la app de Ordis, tocá los tres puntos y «Permitir configuración restringida». Después repetí el pedido.", fromUser = false)
+            try {
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            } catch (e: Exception) {
+                toast("Abrí Ajustes > Accesibilidad > Ordis: Mirá Ordis.")
+            }
+            return
+        }
+        if (look && !OrdisEyeService.isOn && !capture.isActive) {
             pendingLook = q
             addMessage(q, fromUser = true)
             addMessage("Operador, Ordis necesita permiso para ver tu pantalla. Elegí «Pantalla completa» y tocá Iniciar; se pide una vez por sesión.", fromUser = false)
@@ -974,8 +983,8 @@ class BubbleService : Service() {
         views.forEach { it.visibility = View.INVISIBLE }
         subs?.setHidden(true)
         return try {
-            kotlinx.coroutines.delay(120)
-            capture.grab()
+            kotlinx.coroutines.delay(180)
+            if (OrdisEyeService.isOn) OrdisEyeService.grab() else capture.grab()
         } finally {
             views.forEachIndexed { i, v -> v.visibility = before[i] }
             subs?.setHidden(false)
@@ -1088,11 +1097,13 @@ class BubbleService : Service() {
         }
         val vin = voiceIn ?: VoiceInput(
             this,
-            onPartial = { t ->
+            onPartial = { t0 ->
+                val t = SpeechFix.apply(t0)
                 input.setText(t); input.setSelection(input.text.length)
                 if (pttActive) showPttSubtitle("🎤 $t")
             },
-            onFinal = { t ->
+            onFinal = { t0 ->
+                val t = SpeechFix.apply(t0)
                 if (t.isNotBlank()) input.setText(t)
                 micTapMode = false
                 val wasPtt = pttActive
