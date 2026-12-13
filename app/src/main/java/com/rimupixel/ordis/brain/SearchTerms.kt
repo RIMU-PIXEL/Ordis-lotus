@@ -89,13 +89,20 @@ object SearchTerms {
                 text = text.replace(" $es ", " ")
             }
         }
+        // Nombres oficiales en español (los ~16 mil del juego) -> inglés de la wiki.
+        val (official, officialSingle) = OfficialNames.englishFor(text)
+        for ((en, es) in official) {
+            english.add(en)
+            text = text.replace(" $es ", " ")
+        }
         val allRest = text.trim().split(' ')
             .filter { it.isNotBlank() && it !in STOPWORDS && it.length > 1 }
         val rest = allRest.take(5)
         val words = allRest.filter { it.length >= 4 && it !in GENERIC }
         fun cap(w: String) = w.split(' ').joinToString(" ") { it.replaceFirstChar { c -> c.uppercase() } }
         val pairs = words.zipWithNext { a, b -> cap("$a $b") }
-        val candidates = pairs + words.map { cap(it) } + english.filter { it.contains(' ') }
+        val candidates = (pairs + words.map { cap(it) } + english.filter { it.contains(' ') } +
+            officialSingle.filter { norm(it) !in STOPWORDS && norm(it) !in GENERIC }).distinct()
         val glossary = english.joinToString(" ")
         val full = (english + rest).joinToString(" ")
         return Query(full.trim(), glossary.trim(), candidates)

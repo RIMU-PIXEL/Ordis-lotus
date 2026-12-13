@@ -164,6 +164,7 @@ class BubbleService : Service() {
     private var pulseJob: Job? = null
 
     private val brain by lazy {
+        com.rimupixel.ordis.brain.OfficialNames.init(applicationContext)
         OrdisBrain({ Prefs.apiKey(applicationContext) }, { Prefs.model(applicationContext) })
     }
 
@@ -171,6 +172,7 @@ class BubbleService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        Thread { com.rimupixel.ordis.brain.OfficialNames.init(applicationContext) }.start()
         wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         subs = SubtitleOverlay(this, wm)
         voiceOut = runCatching { VoiceOutput(this) }.getOrNull()

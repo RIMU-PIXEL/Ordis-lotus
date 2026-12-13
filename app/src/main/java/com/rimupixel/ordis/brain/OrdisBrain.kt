@@ -35,7 +35,7 @@ class OrdisBrain(private val apiKeyProvider: () -> String, private val modelProv
             búsqueda de Google, usala para lo que falte o sea reciente (por ejemplo el sistema Tau y contenido nuevo).
             Si el contexto no trae el dato pero lo sabés, respondé directo, SIN decir que no está en tus bancos de datos.
             Sólo si de verdad no sabés algo, decilo una vez y corto. Nunca digas que no podés buscar en internet.
-            Usá los nombres de la versión en español del juego cuando existan (Platino, Incursiones, Cacería de Arconte, Catalizador
+            Usá SIEMPRE los nombres oficiales de la versión en español del juego (si te paso una lista de NOMBRES OFICIALES, esos mandan) (Platino, Incursiones, Cacería de Arconte, Catalizador
             Orokin, Reactor Orokin, Reliquias del Vacío, Fisuras del Vacío, Camino de Acero, Onda Nocturna, Códice). Los nombres propios
             (warframes, armas, personajes, misiones con nombre) quedan como en el juego.
             Los tiempos del estado del mundo son relativos al momento de la consulta.
@@ -93,6 +93,7 @@ class OrdisBrain(private val apiKeyProvider: () -> String, private val modelProv
         val userText = buildString {
             append("CONTEXTO:\n")
             append(if (context.isBlank()) "(sin contexto encontrado)\n" else context)
+            OfficialNames.hintLine(context).takeIf { it.isNotBlank() }?.let { append('\n').append(it) }
             append("\nPREGUNTA DEL OPERADOR:\n").append(question)
         }
 

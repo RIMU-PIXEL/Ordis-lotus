@@ -239,12 +239,13 @@ object WorldWatch {
     fun rewardText(r: JSONObject?): String {
         if (r == null) return ""
         val parts = mutableListOf<String>()
-        r.optJSONArray("items")?.let { arr -> for (i in 0 until arr.length()) arr.optString(i).takeIf { it.isNotBlank() }?.let(parts::add) }
+        r.optJSONArray("items")?.let { arr -> for (i in 0 until arr.length()) arr.optString(i).takeIf { it.isNotBlank() }?.let { parts.add(OfficialNames.toSpanish(it)) } }
         objects(r.optJSONArray("countedItems")).forEach { c ->
             val name = c.optString("type").ifBlank { c.optString("key") }
             if (name.isNotBlank()) {
                 val n = c.optInt("count", 1)
-                parts += if (n > 1) "$n $name" else name
+                val es = OfficialNames.toSpanish(name)
+                parts += if (n > 1) "$n $es" else es
             }
         }
         val credits = r.optInt("credits", 0)
