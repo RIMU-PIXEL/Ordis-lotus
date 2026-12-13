@@ -51,6 +51,7 @@ class OrdisBrain(private val apiKeyProvider: () -> String, private val modelProv
         val totalMs: Long = -1,
         val ok: Boolean = false,
         val searched: Boolean = false,
+        val searchFailed: Boolean = false,
     ) {
         /** "⏱ wiki 0,8 s · Gemini 1º texto 1,9 s · total 4,2 s" */
         fun timingLine(): String? {
@@ -60,7 +61,7 @@ class OrdisBrain(private val apiKeyProvider: () -> String, private val modelProv
             val parts = mutableListOf<String>()
             if (wikiMs >= 0) parts.add("wiki ${s(wikiMs)}")
             if (firstTextMs >= 0) parts.add("Gemini 1º texto ${s(firstTextMs)}")
-            if (searched) parts.add("Google")
+            if (searched) parts.add("Google") else if (searchFailed) parts.add("Google no disponible")
             parts.add("total ${s(totalMs)}")
             return "⏱ " + parts.joinToString(" · ")
         }
@@ -100,6 +101,7 @@ class OrdisBrain(private val apiKeyProvider: () -> String, private val modelProv
         gemini.googleSearch = (wiki.isBlank() || wiki.startsWith("(No se pudo") || WANTS_SEARCH.containsMatchIn(question.lowercase()))
         val tg = System.nanoTime()
         var firstMs = -1L
+        var searchFailed = false
         val reply = try {
             val answer = try {
                 gemini.generateStream(SYSTEM_INSTRUCTION, turns, maxOutputTokens = 700) { acc ->
@@ -111,6 +113,7 @@ class OrdisBrain(private val apiKeyProvider: () -> String, private val modelProv
                 if (!gemini.googleSearch || firstMs >= 0) throw e
                 Log.w(TAG, "búsqueda de Google no disponible; sigo sin ella", e)
                 gemini.googleSearch = false
+                searchFailed = true
                 gemini.generateStream(SYSTEM_INSTRUCTION, turns, maxOutputTokens = 700) { acc ->
                     if (firstMs < 0) firstMs = since(tg)
                     onPartial?.invoke(acc)
@@ -120,7 +123,7 @@ class OrdisBrain(private val apiKeyProvider: () -> String, private val modelProv
             // Guardamos la pregunta sin el contexto para no inflar el historial.
             remember(GeminiClient.Turn("user", question))
             remember(GeminiClient.Turn("model", answer))
-            Reply(answer, wikiMs, firstMs, since(t0), ok = true, searched = gemini.googleSearch)
+            Reply(answer, wikiMs, firstMs, since(t0), ok = true, searched = gemini.googleSearch, searchFailed = searchFailed)
         } catch (e: GeminiClient.GeminiException) {
             Log.w(TAG, "gemini falló", e)
             Reply(friendlyGeminiError(e), wikiMs, firstMs, since(t0))

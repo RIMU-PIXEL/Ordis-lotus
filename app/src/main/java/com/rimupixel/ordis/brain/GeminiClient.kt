@@ -57,6 +57,10 @@ class GeminiClient(private val apiKey: String, model: String = DEFAULT_MODEL) {
 
     private val requestedModel = sanitize(model)
 
+    /** finishReason del último stream ("STOP", "MAX_TOKENS"...; vacío si se cortó sin decir). */
+    @Volatile var lastFinish = ""
+        private set
+
     /** Agrega la herramienta google_search al pedido (grounding). */
     @Volatile var googleSearch = false
     private var modelName = discovered[requestedModel] ?: requestedModel
@@ -80,10 +84,10 @@ class GeminiClient(private val apiKey: String, model: String = DEFAULT_MODEL) {
         }
         // Si el modelo terminó pensando "low" o sin límite, damos más margen: los tokens de thinking cuentan en el tope.
         val cap = when (thinking) {
-            is Thinking.Level -> if (thinking.level == "minimal") maxOutputTokens else maxOf(maxOutputTokens, 1500)
-            is Thinking.Budget -> if (thinking.tokens == 0) maxOutputTokens else maxOf(maxOutputTokens, 1200)
+            is Thinking.Level -> if (thinking.level == "minimal") maxOf(maxOutputTokens, 1200) else maxOf(maxOutputTokens, 1500)
+            is Thinking.Budget -> if (thinking.tokens == 0) maxOf(maxOutputTokens, 1000) else maxOf(maxOutputTokens, 1200)
             Thinking.None -> maxOf(maxOutputTokens, 2048)
-            null -> maxOutputTokens
+            null -> maxOf(maxOutputTokens, 1000)
         }
         val gen = JSONObject().put("temperature", temperature).put("maxOutputTokens", cap)
         when (thinking) {
@@ -164,7 +168,7 @@ class GeminiClient(private val apiKey: String, model: String = DEFAULT_MODEL) {
         var emitted = false
         val acc = StringBuilder()
         return try {
-            withRetries(true) { th ->
+            val first = withRetries(true) { th ->
                 acc.clear()
                 stream(buildBody(systemInstruction, turns, temperature, maxOutputTokens, th)) { piece ->
                     acc.append(piece)
@@ -172,6 +176,25 @@ class GeminiClient(private val apiKey: String, model: String = DEFAULT_MODEL) {
                     onText(acc.toString())
                 }
             }
+            // Si quedó cortada a mitad de frase (tope de tokens o corte), una sola continuación.
+            if (lastFinish != "STOP" && !first.trimEnd().matches(Regex("(?s).*[.!?…)\\]*]$"))) {
+                Log.w(TAG, "respuesta cortada (finish=$lastFinish); pido continuación")
+                runCatching {
+                    val more = turns + Turn("model", acc.toString()) +
+                        Turn("user", "Te cortaste. Continuá exactamente desde donde quedaste, sin repetir nada ni saludar.")
+                    val base = acc.toString()
+                    val sep = if (base.endsWith(" ") || base.endsWith("\n")) "" else ""
+                    acc.append(sep)
+                    withRetries(true) { th ->
+                        acc.setLength(base.length + sep.length)
+                        stream(buildBody(systemInstruction, more, temperature, maxOutputTokens, th)) { piece ->
+                            acc.append(piece)
+                            onText(acc.toString())
+                        }
+                    }
+                }.onFailure { Log.w(TAG, "continuación falló", it) }
+                acc.toString().trim()
+            } else first
         } catch (e: GeminiException) {
             // Errores de la API (key, cuota, etc.): el modo sin streaming fallaría igual.
             if (emitted && acc.isNotBlank()) acc.toString().trim() else throw e
@@ -273,6 +296,7 @@ class GeminiClient(private val apiKey: String, model: String = DEFAULT_MODEL) {
             if (!resp.isSuccessful) throw errorFrom(resp.code, resp.body?.string().orEmpty())
             val source = resp.body?.source() ?: throw IOException("stream sin cuerpo")
             var blockReason = ""
+            lastFinish = ""
             while (true) {
                 val line = source.readUtf8Line() ?: break
                 if (!line.startsWith("data:")) continue
@@ -282,6 +306,8 @@ class GeminiClient(private val apiKey: String, model: String = DEFAULT_MODEL) {
                 json.optJSONObject("error")?.let { err ->
                     throw GeminiException(err.optInt("code", 500), err.optString("message").ifBlank { "error en stream" })
                 }
+                json.optJSONArray("candidates")?.optJSONObject(0)?.optString("finishReason")
+                    ?.takeIf { it.isNotBlank() }?.let { lastFinish = it }
                 json.optJSONObject("promptFeedback")?.optString("blockReason")?.takeIf { it.isNotBlank() }?.let { blockReason = it }
                 val piece = textOf(json)
                 if (piece.isNotEmpty()) {
