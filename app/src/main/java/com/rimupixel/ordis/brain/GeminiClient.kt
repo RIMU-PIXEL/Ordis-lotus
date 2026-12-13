@@ -67,7 +67,8 @@ class GeminiClient(private val apiKey: String, model: String = DEFAULT_MODEL) {
 
     class GeminiException(val code: Int, message: String) : IOException(message)
 
-    data class Turn(val role: String, val text: String) // role: "user" | "model"
+    /** role: "user" | "model". [image]: JPEG opcional (sólo en el turno actual, para «Mirá Ordis»). */
+    data class Turn(val role: String, val text: String, val image: ByteArray? = null)
 
     private fun isKeyError(e: GeminiException) =
         e.message?.contains("API key", ignoreCase = true) == true || e.message?.contains("API_KEY", ignoreCase = true) == true
@@ -79,7 +80,14 @@ class GeminiClient(private val apiKey: String, model: String = DEFAULT_MODEL) {
         for (t in turns) {
             contents.put(
                 JSONObject().put("role", t.role)
-                    .put("parts", JSONArray().put(JSONObject().put("text", t.text)))
+                    .put("parts", JSONArray().apply {
+                        t.image?.let { img ->
+                            put(JSONObject().put("inline_data", JSONObject()
+                                .put("mime_type", "image/jpeg")
+                                .put("data", android.util.Base64.encodeToString(img, android.util.Base64.NO_WRAP))))
+                        }
+                        put(JSONObject().put("text", t.text))
+                    })
             )
         }
         // Si el modelo terminó pensando "low" o sin límite, damos más margen: los tokens de thinking cuentan en el tope.

@@ -88,6 +88,11 @@ class SubtitleOverlay(private val ctx: Context, private val wm: WindowManager) {
         if (attached) main.postDelayed(hideRunnable, delayMs)
     }
 
+    /** Oculta/muestra sin quitarla (para que no salga en la captura). */
+    fun setHidden(hidden: Boolean) {
+        view?.visibility = if (hidden) android.view.View.INVISIBLE else android.view.View.VISIBLE
+    }
+
     fun hide() {
         main.removeCallbacks(hideRunnable)
         val v = view ?: return

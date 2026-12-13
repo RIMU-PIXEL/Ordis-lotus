@@ -33,6 +33,26 @@ class OrdisBrain(private val apiKeyProvider: () -> String, private val modelProv
             Frases cortas, una idea por línea. Si el Operador pide sólo una parte, dale sólo esa.
         """.trimIndent()
 
+        val LOOK_GUIDE = """
+            MODO MIRÁ ORDIS: te paso una captura de la pantalla del Operador (Warframe en celular, interfaz en español) y su pedido.
+            Primero identificá qué pantalla es y fijate SÓLO en lo que sirve para responder el pedido:
+            - MEJORAS/<ítem> [rango] (configuración de mods): arriba a la izquierda CAPACIDAD usada/total; a la izquierda las estadísticas;
+              en el centro los mods equipados (nombre y rango en cada carta; arriba "ATRIBUTO ÚNICO" es el exilus; arriba a la derecha
+              aura o postura, o el arcano); abajo, en "TODOS", los mods que tiene disponibles. Evaluá la build, decí qué cambiaría
+              y por cuál, preferentemente con mods que se ven disponibles abajo, y qué le falta para la versión top.
+            - INVENTARIO/MODS y ARCANOS: qué vale la pena subir, fusionar, vender o guardar (duplicados, Endo, Agrietados).
+            - FUNDICIÓN: qué se puede construir ya (tilde) y qué componentes faltan y dónde se consiguen.
+            - ONDA NOCTURNA: rango, actos diarios/semanales y su tiempo, qué recompensas convienen.
+            - ARSENAL/equipamiento: qué tiene equipado, estadísticas de salud/escudo/armadura/energía, ideas para mejorar.
+            - MAPA ESTELAR o nodo de misión: tipo de misión, objetivo, nivel, qué llevar y qué se farmea ahí.
+            - EN MISIÓN (HUD): objetivo arriba a la izquierda, vida/escudo/energía abajo, munición; dale un consejo táctico corto.
+            - RECOMPENSAS DE RELIQUIA/fisura: cuál conviene elegir (valor en platino o ducados, lo que le falte para armar algo).
+            - MERCADO: si el precio en platino conviene o si se puede farmear; nunca empujes a gastar plata real.
+            - Otra cosa: describí lo importante y respondé.
+            Leé los nombres EXACTOS como aparecen; si algo no se lee bien, decilo y no inventes números.
+            Respondé directo al pedido, en menos de 160 palabras, sin describir la imagen entera.
+        """.trimIndent()
+
         private val WANTS_SEARCH = Regex("busc|googl|internet|en la web|actualiz|nuev|ultim|último|parche|update|tau|hoy")
 
         val SYSTEM_INSTRUCTION = """
@@ -86,7 +106,7 @@ class OrdisBrain(private val apiKeyProvider: () -> String, private val modelProv
      * Pregunta principal. Siempre devuelve un texto apto para mostrar en el chat.
      * [onPartial] recibe el texto acumulado mientras Gemini lo va generando (desde un hilo de fondo).
      */
-    suspend fun ask(question: String, onPartial: ((String) -> Unit)? = null): Reply = withContext(Dispatchers.IO) {
+    suspend fun ask(question: String, image: ByteArray? = null, onPartial: ((String) -> Unit)? = null): Reply = withContext(Dispatchers.IO) {
         val t0 = System.nanoTime()
         fun since(t: Long) = (System.nanoTime() - t) / 1_000_000
         val key = apiKeyProvider()
@@ -94,15 +114,16 @@ class OrdisBrain(private val apiKeyProvider: () -> String, private val modelProv
             return@withContext Reply("Operador... Ordis no tiene una API key de Gemini. Abrí la app Ordis, pegá tu key (es gratis en aistudio.google.com) y tocá Guardar.")
         }
         val gemini = GeminiClient(key, modelProvider())
-        val liveKeys = WorldStateClient.relevantKeys(question)
+        val look = image != null
+        val liveKeys = if (look) emptySet() else WorldStateClient.relevantKeys(question)
 
         // Wiki y estado del mundo en paralelo.
         val (wiki, live) = coroutineScope {
-            val w = async { wikiContext(gemini, question, allowTranslate = liveKeys.isEmpty()) }
+            val w = async { if (look) "" else wikiContext(gemini, question, allowTranslate = liveKeys.isEmpty()) }
             val l = async { liveContext(liveKeys) }
             w.await() to l.await()
         }
-        val build = WANTS_BUILD.containsMatchIn(SearchTerms.norm(question))
+        val build = !look && WANTS_BUILD.containsMatchIn(SearchTerms.norm(question))
         // Para builds: datos de fabricación (partes, reliquias, Bóveda, materiales) del ítem que encontró la wiki.
         val item = if (build) {
             val titles = Regex("### Wiki: (.+)").findAll(wiki).map { it.groupValues[1].trim() }.toList()
@@ -116,18 +137,19 @@ class OrdisBrain(private val apiKeyProvider: () -> String, private val modelProv
             append(if (context.isBlank()) "(sin contexto encontrado)\n" else context)
             OfficialNames.hintLine(context).takeIf { it.isNotBlank() }?.let { append('\n').append(it) }
             if (build) append('\n').append(BUILD_GUIDE).append('\n')
+            if (look) append('\n').append(LOOK_GUIDE).append('\n')
             append("\nPREGUNTA DEL OPERADOR:\n").append(question)
         }
 
-        val turns = history.toList() + GeminiClient.Turn("user", userText)
+        val turns = history.toList() + GeminiClient.Turn("user", userText, image)
         // Búsqueda de Google (gratis dentro del nivel gratuito) cuando la wiki no trajo nada o se pide algo puntual/nuevo.
-        gemini.googleSearch = build || (wiki.isBlank() || wiki.startsWith("(No se pudo") || WANTS_SEARCH.containsMatchIn(question.lowercase()))
+        gemini.googleSearch = look || build || (wiki.isBlank() || wiki.startsWith("(No se pudo") || WANTS_SEARCH.containsMatchIn(question.lowercase()))
         val tg = System.nanoTime()
         var firstMs = -1L
         var searchFailed = false
         val reply = try {
             val answer = try {
-                gemini.generateStream(SYSTEM_INSTRUCTION, turns, maxOutputTokens = if (build) 1400 else 700) { acc ->
+                gemini.generateStream(SYSTEM_INSTRUCTION, turns, maxOutputTokens = if (build) 1400 else if (look) 1000 else 700) { acc ->
                     if (firstMs < 0) firstMs = since(tg)
                     onPartial?.invoke(acc)
                 }
@@ -137,14 +159,14 @@ class OrdisBrain(private val apiKeyProvider: () -> String, private val modelProv
                 Log.w(TAG, "búsqueda de Google no disponible; sigo sin ella", e)
                 gemini.googleSearch = false
                 searchFailed = true
-                gemini.generateStream(SYSTEM_INSTRUCTION, turns, maxOutputTokens = if (build) 1400 else 700) { acc ->
+                gemini.generateStream(SYSTEM_INSTRUCTION, turns, maxOutputTokens = if (build) 1400 else if (look) 1000 else 700) { acc ->
                     if (firstMs < 0) firstMs = since(tg)
                     onPartial?.invoke(acc)
                 }
             }
             if (firstMs < 0) firstMs = since(tg) // sin streaming (respaldo): primer texto = respuesta completa
             // Guardamos la pregunta sin el contexto para no inflar el historial.
-            remember(GeminiClient.Turn("user", question))
+            remember(GeminiClient.Turn("user", if (look) "(Mirá Ordis, con captura) $question" else question))
             remember(GeminiClient.Turn("model", answer))
             Reply(answer, wikiMs, firstMs, since(t0), ok = true, searched = gemini.googleSearch, searchFailed = searchFailed)
         } catch (e: GeminiClient.GeminiException) {

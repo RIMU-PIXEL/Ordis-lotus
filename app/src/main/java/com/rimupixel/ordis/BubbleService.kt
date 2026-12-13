@@ -74,6 +74,12 @@ class BubbleService : Service() {
             private set
 
         const val ACTION_STOP = "com.rimupixel.ordis.STOP"
+        /** Resultado del permiso de captura (desde CaptureConsentActivity). */
+        const val ACTION_CAPTURE_RESULT = "com.rimupixel.ordis.CAPTURE_RESULT"
+        const val EXTRA_CODE = "code"
+        const val EXTRA_DATA = "data"
+        /** «Mirá Ordis …» al principio de la pregunta (también «Ordis, mirá …»). */
+        private val LOOK_CMD = Regex("^\\s*(?:(?:che|oye|eh)[,\\s]+)?(?:mir[aá][,\\s]+ordis|ordis[,\\s]+mir[aá])\\b[\\s,.:;!?¿¡-]*", RegexOption.IGNORE_CASE)
         /** «Contame algo ahora» desde la app: un dato de lore ya mismo. */
         const val ACTION_LORE_NOW = "com.rimupixel.ordis.LORE_NOW"
         /** Si el Operador tocó algo hace menos de esto, la charla espera. */
@@ -118,6 +124,11 @@ class BubbleService : Service() {
 
     // ---- Subtítulos ----
     private var subs: SubtitleOverlay? = null
+    private val capture by lazy { ScreenCapture(this).also { c -> c.onStopped = { captureFgs = false } } }
+    /** Pregunta "Mirá Ordis" que espera el permiso de captura. */
+    private var pendingLook: String? = null
+    /** El servicio corre con el tipo mediaProjection (después de aceptar la captura). */
+    private var captureFgs = false
     /** Quién puso el subtítulo actual: la voz (se borra al cortar la voz) u otra cosa (micrófono, texto con tiempo). */
     private var subsFromVoice = false
     private var subsWatchJob: Job? = null
@@ -193,6 +204,10 @@ class BubbleService : Service() {
             loreNow()
             return START_STICKY
         }
+        if (intent?.action == ACTION_CAPTURE_RESULT) {
+            onCaptureResult(intent)
+            return START_STICKY
+        }
         startInForeground()
         if (!Settings.canDrawOverlays(this)) {
             stopSelf()
@@ -226,6 +241,7 @@ class BubbleService : Service() {
         voiceIn = null
         voiceOut?.shutdown()
         voiceOut = null
+        runCatching { capture.release() }
         hidePanel()
         bubble?.let { runCatching { wm.removeView(it) } }
         bubble = null
@@ -257,7 +273,8 @@ class BubbleService : Service() {
         if (Build.VERSION.SDK_INT >= 34) {
             // El tipo "microphone" sólo se puede pedir con RECORD_AUDIO concedido y la app en primer plano.
             // Si no se puede (ej. reinicio en segundo plano), seguimos sólo con specialUse: nunca crasheamos.
-            val special = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            val special = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE or
+                (if (captureFgs) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION else 0)
             if (hasMicPermission()) {
                 try {
                     startForeground(NOTIF_ID, notification, special or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
@@ -863,13 +880,31 @@ class BubbleService : Service() {
     /** Fin de oración: . ! ? … (con cierres opcionales como * " ») seguido de espacio, o un salto de línea. */
     private val sentenceEnd = Regex("[.!?…]+[*\"»)\\]]*\\s+|\\n+")
 
-    private fun send() {
+    private fun send(override: String? = null) {
         markInteraction()
         if (busy) return
-        val q = input.text.toString().trim()
+        val q = (override ?: input.text.toString()).trim()
         if (q.isEmpty()) return
         input.setText("")
-        addMessage(q, fromUser = true)
+        // «Mirá Ordis»: captura de pantalla + pregunta.
+        val lookMatch = LOOK_CMD.find(q)
+        val look = lookMatch != null
+        val lookQuestion = if (look) q.substring(lookMatch!!.range.last + 1).trim()
+            .ifBlank { "¿Qué ves en mi pantalla y qué me recomendás?" } else q
+        if (look && !capture.isActive) {
+            if (Build.VERSION.SDK_INT < 21) return
+            pendingLook = q
+            addMessage(q, fromUser = true)
+            addMessage("Operador, Ordis necesita permiso para ver tu pantalla. Elegí «Pantalla completa» y tocá Iniciar; se pide una vez por sesión.", fromUser = false)
+            try {
+                startActivity(Intent(this, CaptureConsentActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
+            } catch (e: Exception) {
+                pendingLook = null
+                toast("No se pudo pedir el permiso de captura.")
+            }
+            return
+        }
+        if (override == null || !look) addMessage(q, fromUser = true)
         val pending = addMessage("Ordis está pensando… *bzzt*", fromUser = false)
         busy = true
         sendBtn.isEnabled = false
@@ -901,7 +936,16 @@ class BubbleService : Service() {
 
         scope.launch {
             val reply = try {
-                brain.ask(q) { acc -> pending.post { onPartialMain(acc) } }
+                val image = if (look) {
+                    pending.text = "Ordis está mirando… *bzzt*"
+                    grabScreen()
+                } else null
+                if (look && image == null) {
+                    OrdisBrain.Reply("Operador, Ordis no pudo ver la pantalla. Intentá de nuevo; si sigue, cerrá y abrí la burbuja para dar el permiso otra vez.")
+                } else {
+                    if (look) pending.text = "Ordis está pensando… *bzzt*"
+                    brain.ask(lookQuestion, image) { acc -> pending.post { onPartialMain(acc) } }
+                }
             } catch (e: Exception) {
                 OrdisBrain.Reply("Ordis tuvo un error: ${e.message ?: e.javaClass.simpleName}")
             }
@@ -920,6 +964,49 @@ class BubbleService : Service() {
             if (Prefs.showTimings(this@BubbleService)) reply.timingLine()?.let { addTimingLine(it) }
             reply.timingLine()?.let { Log.i("OrdisTiming", it) }
             scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
+        }
+    }
+
+    /** Oculta todo lo de Ordis, saca la captura y lo vuelve a mostrar. */
+    private suspend fun grabScreen(): ByteArray? {
+        val views = listOfNotNull(bubble, panel)
+        val before = views.map { it.visibility }
+        views.forEach { it.visibility = View.INVISIBLE }
+        subs?.setHidden(true)
+        return try {
+            kotlinx.coroutines.delay(120)
+            capture.grab()
+        } finally {
+            views.forEachIndexed { i, v -> v.visibility = before[i] }
+            subs?.setHidden(false)
+        }
+    }
+
+    private fun onCaptureResult(intent: Intent) {
+        val code = intent.getIntExtra(EXTRA_CODE, 0)
+        @Suppress("DEPRECATION")
+        val data: Intent? = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(EXTRA_DATA, Intent::class.java)
+            else intent.getParcelableExtra(EXTRA_DATA)
+        val q = pendingLook
+        pendingLook = null
+        if (code == android.app.Activity.RESULT_OK && data != null) {
+            captureFgs = true
+            try { startInForeground() } catch (e: Exception) { captureFgs = false }
+            val ok = captureFgs && capture.start(code, data)
+            if (!ok) {
+                captureFgs = false
+                startInForeground()
+                if (panelView != null) addMessage("Operador, no pude activar la captura de pantalla en este teléfono.", fromUser = false)
+                else toast("No pude activar la captura de pantalla.")
+                return
+            }
+            if (q != null) send(q)
+        } else {
+            startInForeground()
+            if (q != null) {
+                if (panelView != null) addMessage("Sin permiso, Ordis no puede mirar la pantalla. Cuando quieras, decí «Mirá Ordis» de nuevo.", fromUser = false)
+                else toast("Sin permiso de captura.")
+            }
         }
     }
 
