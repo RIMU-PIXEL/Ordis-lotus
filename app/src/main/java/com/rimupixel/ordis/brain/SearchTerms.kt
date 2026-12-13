@@ -68,6 +68,8 @@ object SearchTerms {
         "bueno", "buena", "ahora", "hoy", "actual", "actualmente", "momento", "ya", "si", "no", "muy", "pero",
         "entonces", "ser", "va", "van", "voy", "vos", "che", "porfa", "favor", "gracias", "info", "informacion",
         "saber", "sabes", "todo", "todos", "cosa", "cosas", "mucho", "poco", "algo", "nada", "da", "dan", "sale",
+        "builds", "bild", "rota", "roto", "armame", "armala", "armalo", "armarla", "armarlo", "modear", "modeo", "meta",
+        "subir", "subo", "subirla", "subirlo", "equipar", "top", "tier", "guia", "configurar", "setup", "full",
         "salen", "aparece", "anda", "andan", "activo", "activa", "activas", "activos", "pasa", "otra", "otro",
     )
 

@@ -18,6 +18,21 @@ class OrdisBrain(private val apiKeyProvider: () -> String, private val modelProv
 
     companion object {
         private const val TAG = "OrdisBrain"
+        private val WANTS_BUILD = Regex("\\b(build|builds|bild|armar|armame|armala|armalo|armarla|armarlo|armo|modear|modeo|modearla|modearlo|configur\\w*|setup|subir|subo|subirla|subirlo|equipar|rota|roto|meta)\\b")
+
+        val BUILD_GUIDE = """
+            MODO BUILD (esta pregunta pide una build): ignorá el límite de 120 palabras, podés usar hasta unas 280.
+            Buscá en Google la build actual mejor valorada (Overframe, foros) si tenés búsqueda. Respondé en este orden, con títulos cortos:
+            1) Build top: lo mejor que existe (mods Primed y Galvanizados, aumentos de sindicato, riven si la disposición lo justifica,
+               arcanos, y para warframes fragmentos de arconte y habilidad de Helminth). Los mods en orden de importancia, con formas necesarias.
+            2) Build intermedia: los reemplazos si te falta algo (por ejemplo Sierra en vez de la versión Primed o Galvanizada, mods de
+               sindicato o de evento más fáciles), sin riven ni arcanos caros.
+            3) Build inicial: para quien recién empieza, sólo mods fáciles de conseguir y dónde salen.
+            4) Cómo conseguirlo: partes y reliquias (si está en la Bóveda, decilo y sugerí intercambio), dónde farmear esas reliquias,
+               materiales que faltan y dónde se farmean. Usá los DATOS DE FABRICACIÓN del contexto si vienen.
+            Frases cortas, una idea por línea. Si el Operador pide sólo una parte, dale sólo esa.
+        """.trimIndent()
+
         private val WANTS_SEARCH = Regex("busc|googl|internet|en la web|actualiz|nuev|ultim|último|parche|update|tau|hoy")
 
         val SYSTEM_INSTRUCTION = """
@@ -87,25 +102,32 @@ class OrdisBrain(private val apiKeyProvider: () -> String, private val modelProv
             val l = async { liveContext(liveKeys) }
             w.await() to l.await()
         }
+        val build = WANTS_BUILD.containsMatchIn(SearchTerms.norm(question))
+        // Para builds: datos de fabricación (partes, reliquias, Bóveda, materiales) del ítem que encontró la wiki.
+        val item = if (build) {
+            val titles = Regex("### Wiki: (.+)").findAll(wiki).map { it.groupValues[1].trim() }.toList()
+            runCatching { ItemInfo.contextFor(titles) }.getOrDefault("")
+        } else ""
         val wikiMs = since(t0)
-        val context = wiki + live
+        val context = wiki + item + live
 
         val userText = buildString {
             append("CONTEXTO:\n")
             append(if (context.isBlank()) "(sin contexto encontrado)\n" else context)
             OfficialNames.hintLine(context).takeIf { it.isNotBlank() }?.let { append('\n').append(it) }
+            if (build) append('\n').append(BUILD_GUIDE).append('\n')
             append("\nPREGUNTA DEL OPERADOR:\n").append(question)
         }
 
         val turns = history.toList() + GeminiClient.Turn("user", userText)
         // Búsqueda de Google (gratis dentro del nivel gratuito) cuando la wiki no trajo nada o se pide algo puntual/nuevo.
-        gemini.googleSearch = (wiki.isBlank() || wiki.startsWith("(No se pudo") || WANTS_SEARCH.containsMatchIn(question.lowercase()))
+        gemini.googleSearch = build || (wiki.isBlank() || wiki.startsWith("(No se pudo") || WANTS_SEARCH.containsMatchIn(question.lowercase()))
         val tg = System.nanoTime()
         var firstMs = -1L
         var searchFailed = false
         val reply = try {
             val answer = try {
-                gemini.generateStream(SYSTEM_INSTRUCTION, turns, maxOutputTokens = 700) { acc ->
+                gemini.generateStream(SYSTEM_INSTRUCTION, turns, maxOutputTokens = if (build) 1400 else 700) { acc ->
                     if (firstMs < 0) firstMs = since(tg)
                     onPartial?.invoke(acc)
                 }
@@ -115,7 +137,7 @@ class OrdisBrain(private val apiKeyProvider: () -> String, private val modelProv
                 Log.w(TAG, "búsqueda de Google no disponible; sigo sin ella", e)
                 gemini.googleSearch = false
                 searchFailed = true
-                gemini.generateStream(SYSTEM_INSTRUCTION, turns, maxOutputTokens = 700) { acc ->
+                gemini.generateStream(SYSTEM_INSTRUCTION, turns, maxOutputTokens = if (build) 1400 else 700) { acc ->
                     if (firstMs < 0) firstMs = since(tg)
                     onPartial?.invoke(acc)
                 }
