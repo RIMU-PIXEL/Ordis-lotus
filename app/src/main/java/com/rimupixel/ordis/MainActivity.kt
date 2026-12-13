@@ -290,6 +290,8 @@ class MainActivity : AppCompatActivity() {
             WorldWatch.EVENTS to R.id.chkLiveEvents,
             WorldWatch.CETUS_NIGHT to R.id.chkLiveCetus,
             WorldWatch.SP_FISSURES to R.id.chkLiveSpFissures,
+            WorldWatch.FORTUNA_WARM to R.id.chkLiveFortuna,
+            WorldWatch.DEIMOS_CYCLE to R.id.chkLiveDeimos,
         )
         fun enableTypes(on: Boolean) {
             types.values.forEach { findViewById<CheckBox>(it).isEnabled = on }

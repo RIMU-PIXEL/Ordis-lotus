@@ -1342,7 +1342,8 @@ class BubbleService : Service() {
         val root = withContext(Dispatchers.IO) { WorldWatch.fetch() }
         val enabled = listOf(
             WorldWatch.BARO, WorldWatch.ALERTS, WorldWatch.INVASIONS, WorldWatch.TESHIN,
-            WorldWatch.ARCHON, WorldWatch.EVENTS, WorldWatch.CETUS_NIGHT, WorldWatch.SP_FISSURES
+            WorldWatch.ARCHON, WorldWatch.EVENTS, WorldWatch.CETUS_NIGHT, WorldWatch.SP_FISSURES,
+            WorldWatch.FORTUNA_WARM, WorldWatch.DEIMOS_CYCLE
         ).filter { Prefs.liveType(this, it) }.toSet()
         val nowMs = System.currentTimeMillis()
         val result = WorldWatch.scan(root, enabled, nowMs)

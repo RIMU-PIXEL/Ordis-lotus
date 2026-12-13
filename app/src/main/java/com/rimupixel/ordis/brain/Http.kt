@@ -30,12 +30,13 @@ internal object Http {
 
     /** GET bloqueante; llamar desde Dispatchers.IO. */
     @Throws(IOException::class)
-    fun get(url: String): String {
-        val req = Request.Builder()
+    fun get(url: String, headers: Map<String, String> = emptyMap()): String {
+        val rb = Request.Builder()
             .url(url)
             .header("User-Agent", USER_AGENT)
             .header("Accept", "application/json")
-            .build()
+        headers.forEach { (k, v) -> rb.header(k, v) }
+        val req = rb.build()
         fastClient.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) throw IOException("HTTP ${resp.code} en $url")
             return resp.body?.string() ?: throw IOException("Respuesta vacía de $url")

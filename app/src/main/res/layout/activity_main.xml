@@ -388,6 +388,20 @@
             android:layout_height="wrap_content"
             android:text="Fisuras del Camino de Acero (aparecen seguido)"
             android:textColor="@color/ordis_text" />
+
+        <CheckBox
+            android:id="@+id/chkLiveFortuna"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Calor en el Valle Orbis (Fortuna)"
+            android:textColor="@color/ordis_text" />
+
+        <CheckBox
+            android:id="@+id/chkLiveDeimos"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Fass / Vome en Deimos (cada 100 min)"
+            android:textColor="@color/ordis_text" />
         </LinearLayout>
 
         <androidx.appcompat.widget.SwitchCompat
@@ -562,7 +576,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="24dp"
-            android:text="v0.10.2 · Ordis no está afiliado a Digital Extremes. Datos: wiki.warframe.com y warframestat.us."
+            android:text="v0.11.0 · Ordis no está afiliado a Digital Extremes. Datos: wiki.warframe.com y warframestat.us."
             android:textColor="#88E6F4F7"
             android:textSize="12sp" />
     </LinearLayout>

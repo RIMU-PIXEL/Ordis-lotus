@@ -11,8 +11,8 @@ android {
         applicationId = "com.rimupixel.ordis"
         minSdk = 26
         targetSdk = 34
-        versionCode = 18
-        versionName = "0.10.2"
+        versionCode = 19
+        versionName = "0.11.0"
     }
 
     // Llave fija: cada build del CI sale firmada igual, así se actualiza encima sin desinstalar.

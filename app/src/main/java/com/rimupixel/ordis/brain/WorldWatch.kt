@@ -30,6 +30,8 @@ object WorldWatch {
     const val EVENTS = "events"
     const val CETUS_NIGHT = "cetus_night"
     const val SP_FISSURES = "sp_fissures"
+    const val FORTUNA_WARM = "fortuna_warm"
+    const val DEIMOS_CYCLE = "deimos_cycle"
 
     /** Recompensas de invasión que valen un aviso (sin tildes, minúscula; español e inglés). */
     private val GOOD_REWARDS = listOf(
@@ -76,6 +78,8 @@ object WorldWatch {
         runCatching { events(root, nowMs).forEach(::add) }
         runCatching { cetusNight(root, nowMs)?.let(::add) }
         runCatching { spFissures(root, nowMs).forEach(::add) }
+        runCatching { fortunaWarm(root, nowMs)?.let(::add) }
+        runCatching { deimosCycle(root, nowMs)?.let(::add) }
         return Result(out, keys)
     }
 
@@ -166,6 +170,37 @@ object WorldWatch {
         return Notice("cetus:" + c.optString("id"), CETUS_NIGHT, to) { now ->
             "Operador, ${if (from > 0 && now - from < 5 * 60_000L) "acaba de caer" else "es"} la noche en las Llanuras de Eidolon. " +
                 "Quedan ${left(to, now)} para cazar eidolones."
+        }
+    }
+
+    /** Calor en el Valle Orbis: dura ~6:40, así que también avisa si arranca en menos de 10 min. */
+    private fun fortunaWarm(root: JSONObject, now: Long): Notice? {
+        val c = root.optJSONObject("vallisCycle") ?: return null
+        val from = time(c.optString("activation")); val to = time(c.optString("expiry"))
+        if (to == 0L || to <= now) return null
+        val warm = c.optBoolean("isWarm", c.optString("state") == "warm")
+        if (warm) {
+            return Notice("vallis:" + from / 60_000L, FORTUNA_WARM, to) { n ->
+                "Operador, hace calor en el Valle Orbis. Quedan ${left(to, n)}."
+            }
+        }
+        if (to - now > 10 * 60_000L) return null
+        val warmEnd = to + 400_000L
+        return Notice("vallis:" + to / 60_000L, FORTUNA_WARM, warmEnd) { n ->
+            if (n < to) "Operador, el Valle Orbis se calienta en ${left(to, n)}. Dura unos 6 minutos y medio."
+            else "Operador, hace calor en el Valle Orbis. Quedan ${left(warmEnd, n)}."
+        }
+    }
+
+    /** Fass / Vome en el Desierto de Cambion (Deimos), un aviso por ciclo. */
+    private fun deimosCycle(root: JSONObject, now: Long): Notice? {
+        val c = root.optJSONObject("cambionCycle") ?: return null
+        val to = time(c.optString("expiry"))
+        if (to == 0L || to <= now) return null
+        val st = c.optString("state").lowercase()
+        val name = if (st.contains("vome")) "Vome" else if (st.contains("fass")) "Fass" else return null
+        return Notice("cambion:" + c.optString("id"), DEIMOS_CYCLE, to) { n ->
+            "Operador, en el Desierto de Cambion ahora manda $name. Quedan ${left(to, n)}."
         }
     }
 

@@ -129,8 +129,23 @@ class OrdisBrain(private val apiKeyProvider: () -> String, private val modelProv
             val titles = Regex("### Wiki: (.+)").findAll(wiki).map { it.groupValues[1].trim() }.toList()
             runCatching { ItemInfo.contextFor(titles) }.getOrDefault("")
         } else ""
+        // Precios de warframe.market: de lo que nombra (o de lo que se ve en la captura).
+        val wantsPrice = Market.WANTS_PRICE.containsMatchIn(SearchTerms.norm(question))
+        val market = if (!wantsPrice) "" else if (look) {
+            val names = runCatching {
+                gemini.generate(
+                    "Sos un lector de pantallas de Warframe.",
+                    listOf(GeminiClient.Turn("user", "Listá los nombres exactos de los ítems comerciables que se ven (recompensas de reliquia, piezas Prime, mods, arcanos), tal como aparecen escritos. Uno por línea, máximo 6, sin nada más. Si no hay, respondé NADA.", image)),
+                    temperature = 0.0, maxOutputTokens = 150, timeoutMs = 12_000
+                )
+            }.getOrDefault("").lines().map { it.trim().trimStart('-', '*', '•', ' ') }.filter { it.isNotBlank() && !it.equals("NADA", true) }
+            Market.contextForNames(names)
+        } else {
+            val titles = Regex("### Wiki: (.+)").findAll(wiki).joinToString(" | ") { it.groupValues[1] }
+            Market.contextForText("$question | $titles")
+        }
         val wikiMs = since(t0)
-        val context = wiki + item + live
+        val context = wiki + item + live + market
 
         val userText = buildString {
             append("CONTEXTO:\n")
