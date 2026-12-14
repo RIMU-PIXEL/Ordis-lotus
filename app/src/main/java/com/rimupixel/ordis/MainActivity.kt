@@ -185,13 +185,13 @@ class MainActivity : AppCompatActivity() {
         setVoiceItems(listOf(AUTO_LABEL), listOf(""))
 
         seekRate.progress = toProgress(Prefs.speechRate(this))
-        seekPitch.progress = toProgress(Prefs.pitch(this))
+        seekPitch.progress = toPitchProgress(Prefs.pitch(this))
         updateSliderLabels()
         val listener = object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
                 if (!fromUser) { updateSliderLabels(); return }
                 if (bar === seekRate) Prefs.setSpeechRate(this@MainActivity, fromProgress(progress))
-                else Prefs.setPitch(this@MainActivity, fromProgress(progress))
+                else Prefs.setPitch(this@MainActivity, fromPitchProgress(progress))
                 updateSliderLabels()
             }
             override fun onStartTrackingTouch(bar: SeekBar) {}
@@ -236,7 +236,7 @@ class MainActivity : AppCompatActivity() {
             Prefs.setSpeechRate(this, Prefs.RATE_DEFAULT)
             Prefs.setPitch(this, Prefs.PITCH_DEFAULT)
             seekRate.progress = toProgress(Prefs.RATE_DEFAULT)
-            seekPitch.progress = toProgress(Prefs.PITCH_DEFAULT)
+            seekPitch.progress = toPitchProgress(Prefs.PITCH_DEFAULT)
             Prefs.setVoiceName(this, "")
             spinnerVoice.setSelection(0)
             Prefs.setRobotEffect(this, !Prefs.isLotus(this))
@@ -416,11 +416,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateSliderLabels() {
         txtRate.text = String.format(Locale.US, "Velocidad: %.2f", fromProgress(seekRate.progress))
-        txtPitch.text = String.format(Locale.US, "Tono: %.2f", fromProgress(seekPitch.progress))
+        txtPitch.text = String.format(Locale.US, "Tono: %.2f", fromPitchProgress(seekPitch.progress))
     }
 
     private fun toProgress(value: Float): Int = Math.round((value - Prefs.TTS_MIN) * 100f).coerceIn(0, 80)
     private fun fromProgress(p: Int): Float = Prefs.TTS_MIN + p / 100f
+    private fun toPitchProgress(value: Float): Int = Math.round((value - Prefs.PITCH_MIN) * 100f).coerceIn(0, 100)
+    private fun fromPitchProgress(p: Int): Float = Prefs.PITCH_MIN + p / 100f
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)

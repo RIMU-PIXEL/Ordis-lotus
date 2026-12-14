@@ -39,6 +39,8 @@ object Prefs {
     const val PITCH_DEFAULT = 1.0f
     const val TTS_MIN = 0.7f
     const val TTS_MAX = 1.5f
+    /** El tono puede bajar más que la velocidad (voces más graves, por ejemplo para Lotus). */
+    const val PITCH_MIN = 0.5f
     const val ROBOT_INTENSITY_DEFAULT = 60
 
     /** Tamaños de subtítulo (sp): chico, mediano, grande, enorme. */
@@ -146,10 +148,10 @@ object Prefs {
     }
 
     fun pitch(ctx: Context): Float =
-        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).getFloat(pk(ctx, KEY_PITCH), PITCH_DEFAULT).coerceIn(TTS_MIN, TTS_MAX)
+        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).getFloat(pk(ctx, KEY_PITCH), PITCH_DEFAULT).coerceIn(PITCH_MIN, TTS_MAX)
 
     fun setPitch(ctx: Context, value: Float) {
-        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putFloat(pk(ctx, KEY_PITCH), value.coerceIn(TTS_MIN, TTS_MAX)).apply()
+        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putFloat(pk(ctx, KEY_PITCH), value.coerceIn(PITCH_MIN, TTS_MAX)).apply()
     }
 
     /** «Efecto Ordis (robot)»: voz procesada como cefalón; por defecto sí. */

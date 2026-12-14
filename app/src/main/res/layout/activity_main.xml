@@ -220,7 +220,7 @@
             android:id="@+id/seekPitch"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:max="80" />
+            android:max="100" />
 
         <androidx.appcompat.widget.SwitchCompat
             android:id="@+id/switchRobot"

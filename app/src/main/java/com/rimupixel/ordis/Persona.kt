@@ -17,11 +17,17 @@ object Persona {
     /** Cómo trata al jugador. */
     val you get() = if (lotus) "Tenno" else "Operador"
 
-    val greeting get() = if (lotus) "Tenno. Estoy con vos. ¿Qué necesitás saber?" else "¡Operador! Ordis está encantado de verte. ¿Qué necesitás saber?"
+    private val LOTUS_GREETINGS = listOf(
+        "Tenno. Te guiaré, como siempre lo hice. ¿Qué necesitás saber?",
+        "Te escucho, Tenno. ¿Cuál es el objetivo?",
+        "Tenno, estoy con vos. ¿Qué necesitás?",
+        "Bienvenido, Tenno. ¿En qué te ayudo hoy?",
+    )
+    val greeting get() = if (lotus) LOTUS_GREETINGS.random() else "¡Operador! Ordis está encantado de verte. ¿Qué necesitás saber?"
     val thinking get() = if (lotus) "Lotus está pensando…" else "Ordis está pensando… *bzzt*"
     val looking get() = if (lotus) "Lotus está mirando…" else "Ordis está mirando… *bzzt*"
     val hint get() = "Preguntale a $name…"
-    val sample get() = if (lotus) "Tenno, soy Lotus. Estoy con vos en cada misión." else "Operador, Ordis está listo. Todos los sistemas del Orbiter funcionan."
+    val sample get() = if (lotus) "Tenno, soy Lotus. Te guiaré, como siempre lo hice. Buena suerte." else "Operador, Ordis está listo. Todos los sistemas del Orbiter funcionan."
 
     private val ORDIS_SELF = Regex("\\bOrdis (está|estuvo|no|necesita|tuvo|todavía|acaba|ya|va|quedó|encontró|puede)\\b")
     private val OPERADOR = Regex("\\bOperador\\b")

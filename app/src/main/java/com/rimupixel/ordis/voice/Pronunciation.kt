@@ -18,7 +18,7 @@ object Pronunciation {
         "Infestados" to "Infestádos",
         "Orokin" to "Orókin",
         "Tenno" to "Téno",
-        "Lotus" to "Lótus",
+        "Lotus" to "Lóutus",
         "Warframes" to "Uórfreims",
         "Warframe" to "Uórfreim",
         "Orbiter" to "Órbiter",
