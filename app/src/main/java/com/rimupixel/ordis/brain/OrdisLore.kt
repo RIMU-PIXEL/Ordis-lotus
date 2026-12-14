@@ -72,7 +72,12 @@ object OrdisLore {
         }
         val pg = page ?: return@withContext Result.Skip("wiki sin texto útil (${tried.joinToString()})")
 
-        val user = "EXTRACTO DE LA WIKI (página «${pg.title}»):\n${pg.text}\n\nContale al ${com.rimupixel.ordis.Persona.you} un dato curioso de este extracto."
+        // Complemento opcional: la misma página en la wiki de la comunidad hispana (términos en castellano).
+        val fan = runCatching { FanWikiEs.fetchLore(pg.title) }
+            .onFailure { Log.i(TAG, "wiki ES sin página para ${pg.title}") }.getOrNull()
+        val fanBlock = if (fan == null) "" else
+            "\n\nLA MISMA PÁGINA EN LA WIKI DE LA COMUNIDAD EN ESPAÑOL (puede estar desactualizada; usala para los términos y nombres en castellano que usan los jugadores, los hechos mandan los de arriba):\n${fan.text}"
+        val user = "EXTRACTO DE LA WIKI (página «${pg.title}»):\n${pg.text}$fanBlock\n\nContale al ${com.rimupixel.ordis.Persona.you} un dato curioso de este extracto."
         try {
             val text = GeminiClient(apiKey, model).generate(
                 SYSTEM,

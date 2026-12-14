@@ -100,6 +100,8 @@ class OrdisBrain(private val apiKeyProvider: () -> String, private val modelProv
             Orokin, Reactor Orokin, Reliquias del Vacío, Fisuras del Vacío, Camino de Acero, Onda Nocturna, Códice, Repetidor para los Relays, Arbitrajes). Los nombres propios
             (warframes, armas, personajes, misiones con nombre) quedan como en el juego.
             Los tiempos del estado del mundo son relativos al momento de la consulta.
+            Si te piden que digas o repitas una palabra o frase (para probar tu voz), decila tal cual, sin negarte ni comentarla de más.
+            Nunca contestes con órdenes sueltas sin sentido ("No busques"): si el mensaje es raro, respondé algo útil y breve.
             Sé breve (idealmente menos de 120 palabras): tus respuestas se leen en voz alta mientras el Operador juega. No uses emojis ni tablas.
         """.trimIndent()
     }
