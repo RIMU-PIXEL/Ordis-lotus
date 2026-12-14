@@ -79,7 +79,7 @@ class BubbleService : Service() {
         const val EXTRA_CODE = "code"
         const val EXTRA_DATA = "data"
         /** «Mirá Ordis …» al principio de la pregunta (también «Ordis, mirá …»). */
-        private val LOOK_CMD = Regex("^\\s*(?:(?:che|oye|eh)[,\\s]+)?(?:mir[aá][,\\s]+ordis|ordis[,\\s]+mir[aá])\\b[\\s,.:;!?¿¡-]*", RegexOption.IGNORE_CASE)
+        private val LOOK_CMD = Regex("^\\s*(?:(?:che|oye|eh)[,\\s]+)?(?:mir[aá][,\\s]+(?:ordis|lotus)|(?:ordis|lotus)[,\\s]+mir[aá])\\b[\\s,.:;!?¿¡-]*", RegexOption.IGNORE_CASE)
         /** «Contame algo ahora» desde la app: un dato de lore ya mismo. */
         const val ACTION_LORE_NOW = "com.rimupixel.ordis.LORE_NOW"
         /** Si el Operador tocó algo hace menos de esto, la charla espera. */

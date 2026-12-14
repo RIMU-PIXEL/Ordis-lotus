@@ -5,6 +5,7 @@ object SpeechFix {
     private val FIXES: List<Pair<Regex, String>> = listOf(
         Regex("\\b(?:g|h|j)?ordi[sz]?\\b|\\bor\\s?dis\\b|\\bgordi\\b|\\bortis\\b|\\borbis\\b", RegexOption.IGNORE_CASE) to "Ordis",
         Regex("\\b(?:will|wil|güil|guil|buil|bild|bil)\\b", RegexOption.IGNORE_CASE) to "build",
+        Regex("\\b(?:lotos|loto|lotus|lótus|lotu|lotas)\\b", RegexOption.IGNORE_CASE) to "Lotus",
         Regex("\\btao\\b", RegexOption.IGNORE_CASE) to "Tau",
         Regex("\\bwills\\b|\\bbilds\\b", RegexOption.IGNORE_CASE) to "builds",
     )
