@@ -11,8 +11,8 @@ android {
         applicationId = "com.rimupixel.ordis"
         minSdk = 26
         targetSdk = 34
-        versionCode = 23
-        versionName = "0.12.3"
+        versionCode = 24
+        versionName = "0.12.4"
     }
 
     // Llave fija: cada build del CI sale firmada igual, así se actualiza encima sin desinstalar.
@@ -35,6 +35,14 @@ android {
         }
     }
 
+    buildFeatures {
+        buildConfig = true
+    }
+
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -50,4 +58,6 @@ dependencies {
     implementation("com.google.android.material:material:1.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("androidx.activity:activity-ktx:1.9.0")
+    testImplementation("junit:junit:4.13.2")
 }

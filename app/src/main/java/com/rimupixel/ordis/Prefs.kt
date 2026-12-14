@@ -3,7 +3,7 @@ package com.rimupixel.ordis
 import android.content.Context
 import com.rimupixel.ordis.brain.GeminiClient
 
-/** Preferencias locales. La API key vive sólo en el teléfono (SharedPreferences privadas). */
+/** Preferencias locales. La API key vive sólo en el teléfono, cifrada con el Android Keystore. */
 object Prefs {
     private const val FILE = "ordis_prefs"
     private const val KEY_API = "gemini_api_key"
@@ -61,11 +61,34 @@ object Prefs {
     const val LORE_INTERVAL_DEFAULT = 5
     private const val LORE_RECENT_MAX = 40
 
-    fun apiKey(ctx: Context): String =
-        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(KEY_API, "")?.trim().orEmpty()
+    /** Copia en memoria de la key ya descifrada (se pide en cada pregunta). */
+    @Volatile private var apiKeyCache: String? = null
+
+    /**
+     * La key se guarda cifrada con el Android Keystore ([SecretBox]). Una key vieja en texto plano
+     * se cifra sola la primera vez que se lee.
+     */
+    fun apiKey(ctx: Context): String {
+        apiKeyCache?.let { return it }
+        val sp = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+        val stored = sp.getString(KEY_API, "")?.trim().orEmpty()
+        val plain = when {
+            stored.isEmpty() -> ""
+            SecretBox.isEncrypted(stored) -> SecretBox.decrypt(stored) ?: return ""
+            else -> {
+                SecretBox.encrypt(stored)?.let { sp.edit().putString(KEY_API, it).apply() }
+                stored
+            }
+        }
+        apiKeyCache = plain
+        return plain
+    }
 
     fun setApiKey(ctx: Context, value: String) {
-        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(KEY_API, value.trim()).apply()
+        val v = value.trim()
+        val stored = if (v.isEmpty()) "" else SecretBox.encrypt(v) ?: v
+        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(KEY_API, stored).apply()
+        apiKeyCache = v
     }
 
     /**

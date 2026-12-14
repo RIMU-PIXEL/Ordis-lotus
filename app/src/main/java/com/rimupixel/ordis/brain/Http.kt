@@ -9,7 +9,7 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 internal object Http {
-    const val USER_AGENT = "Ordis-Android/0.4 (https://github.com/RIMU-PIXEL/Ordis-lotus)"
+    val USER_AGENT = "Ordis-Android/${com.rimupixel.ordis.BuildConfig.VERSION_NAME} (https://github.com/RIMU-PIXEL/Ordis-lotus)"
 
     /** Cliente único (un solo pool de conexiones): los demás se derivan con newBuilder() y lo comparten. */
     val client: OkHttpClient by lazy {

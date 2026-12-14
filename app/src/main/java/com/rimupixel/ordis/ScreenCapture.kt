@@ -29,7 +29,7 @@ class ScreenCapture(private val ctx: Context) {
         const val LONG_SIDE = 1280
     }
 
-    private var projection: MediaProjection? = null
+    @Volatile private var projection: MediaProjection? = null
     private var display: VirtualDisplay? = null
     private var reader: ImageReader? = null
     private var thread: HandlerThread? = null
@@ -52,6 +52,8 @@ class ScreenCapture(private val ctx: Context) {
             thread = ht; handler = h
             p.registerCallback(object : MediaProjection.Callback() {
                 override fun onStop() {
+                    // Si fuimos nosotros (release() ya anuló projection), no avisar dos veces.
+                    if (projection == null) return
                     Log.i(TAG, "captura detenida por el sistema")
                     release()
                     onStopped?.invoke()
@@ -114,13 +116,16 @@ class ScreenCapture(private val ctx: Context) {
             val old = reader
             if (old == null || old.width != w || old.height != h) {
                 val r = newReader(w, h)
+                // Primero la superficie nueva, después se cierra el lector viejo (sin carrera al girar).
+                d.surface = null
                 d.resize(w, h, ctx.resources.displayMetrics.densityDpi)
                 reader = r
                 synchronized(lock) { latest?.close(); latest = null }
                 old?.close()
             }
             synchronized(lock) { latest?.close(); latest = null }
-            d.surface = reader!!.surface
+            val current = reader ?: return null
+            d.surface = current.surface
             var waited = 0
             delay(250)
             while (waited < 1500) {

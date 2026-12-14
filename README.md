@@ -4,7 +4,9 @@
 
 > Proyecto de fans, sin afiliación con Digital Extremes. Warframe y Ordis son marcas de Digital Extremes.
 
-## Qué hace (Etapa 3 · v0.7.1)
+## Qué hace (v0.12.4)
+
+**v0.12.4:** limpieza interna: la API key se guarda cifrada con el Android Keystore, captura más estable al girar la pantalla, permiso de captura con la API nueva, versión real en el User-Agent y tests unitarios de la lógica pura. Versiones anteriores sumaron «Mirá Ordis» (captura), precios de warframe.market, modo Lotus y avisos en vivo.
 
 **v0.7.1:** gritos con otro tono (más agudo y fuerte), la wiki encuentra nombres propios exactos (Brysko, armas exaltadas) y el tiempo de respuesta muestra «Google» cuando buscó en la web.
 
