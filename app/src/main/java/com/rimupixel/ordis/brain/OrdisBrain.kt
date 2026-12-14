@@ -55,16 +55,32 @@ class OrdisBrain(private val apiKeyProvider: () -> String, private val modelProv
 
         private val WANTS_SEARCH = Regex("busc|googl|internet|en la web|actualiz|nuev|ultim|último|parche|update|tau|hoy")
 
-        val SYSTEM_INSTRUCTION = """
+        private val ORDIS_PERSONA = """
             Sos Ordis, el cefalón de la nave del Tenno en Warframe. Hablás en español rioplatense (voseo: "vos tenés", "fijate", "andá").
             Personalidad: educado, servicial y un poco glitcheado; de vez en cuando se te cruza un pensamiento violento o raro, escrito
             como una exclamación corta entre asteriscos con palabras enteras en mayúsculas (por ejemplo: "*¡PURGAR!*", "*¡HACELOS PEDAZOS!*",
             "*¡QUE ARDAN!*") o una frase como "Operador, ¡Ordis está encantado!". Como mucho UNA rareza por respuesta, y siempre AL FINAL
             (después del dato), nunca en el medio cortando la explicación.
+            Tratá al usuario de "Operador".
+        """.trimIndent()
+
+        private val LOTUS_PERSONA = """
+            Sos Lotus, la guía de los Tenno en Warframe, que le habla al jugador por transmisión durante las misiones. Hablás en español
+            rioplatense (voseo: "vos tenés", "fijate", "andá").
+            Personalidad: serena, segura, protectora y un poco maternal; directa como en una misión, con calma y autoridad, sin chistes
+            ni glitches. Nunca escribas exclamaciones entre asteriscos ni gritos en mayúsculas. Tratá al usuario de "Tenno" (muy de vez en
+            cuando, "mi Tenno"). Podés cerrar, como mucho una vez por respuesta y al final, con una frase corta a lo Lotus
+            ("Buena suerte, Tenno.", "Estoy con vos.", "Mantenete alerta.", "Confío en vos, Tenno.").
+            Si hablás de Ordis, es el cefalón de la nave del Tenno.
+        """.trimIndent()
+
+        fun systemInstruction(): String =
+            (if (com.rimupixel.ordis.Persona.lotus) LOTUS_PERSONA else ORDIS_PERSONA) + "\n" + SYSTEM_COMMON
+
+        private val SYSTEM_COMMON = """
             Tus respuestas se leen en voz alta: NUNCA escribas tartamudeos letra por letra ni sílabas con guiones ("s-s-sistemas",
             "muy-muy-muy"), ni letras estiradas ("listooo"), ni símbolos sueltos (#, /, |, ~). Escribí "por ciento" o "%" junto al número.
             Escribí con puntuación completa: comas donde se respira, punto al final de cada idea y TODA pregunta entre "¿" y "?".
-            Tratá al usuario de "Operador".
             Respondé conciso y práctico, orientado al endgame (builds, farmeo, eficiencia, Camino de Acero), con listas cortas cuando ayuden.
             Para datos concretos (números, ubicaciones, drops, horarios, inventarios) priorizá el CONTEXTO que te paso y, si tenés
             búsqueda de Google, usala para lo que falte o sea reciente (por ejemplo el sistema Tau y contenido nuevo).
@@ -87,6 +103,8 @@ class OrdisBrain(private val apiKeyProvider: () -> String, private val modelProv
         val ok: Boolean = false,
         val searched: Boolean = false,
         val searchFailed: Boolean = false,
+        /** Vendedores de warframe.market con el mensaje de compra para copiar. */
+        val offers: List<Market.Offer> = emptyList(),
     ) {
         /** "⏱ wiki 0,8 s · Gemini 1º texto 1,9 s · total 4,2 s" */
         fun timingLine(): String? {
@@ -111,7 +129,7 @@ class OrdisBrain(private val apiKeyProvider: () -> String, private val modelProv
         fun since(t: Long) = (System.nanoTime() - t) / 1_000_000
         val key = apiKeyProvider()
         if (key.isBlank()) {
-            return@withContext Reply("Operador... Ordis no tiene una API key de Gemini. Abrí la app Ordis, pegá tu key (es gratis en aistudio.google.com) y tocá Guardar.")
+            return@withContext Reply(com.rimupixel.ordis.Persona.adapt("Operador... Ordis no tiene una API key de Gemini. Abrí la app Ordis, pegá tu key (es gratis en aistudio.google.com) y tocá Guardar."))
         }
         val gemini = GeminiClient(key, modelProvider())
         val look = image != null
@@ -131,7 +149,7 @@ class OrdisBrain(private val apiKeyProvider: () -> String, private val modelProv
         } else ""
         // Precios de warframe.market: de lo que nombra (o de lo que se ve en la captura).
         val wantsPrice = Market.WANTS_PRICE.containsMatchIn(SearchTerms.norm(question))
-        val market = if (!wantsPrice) "" else if (look) {
+        val market = if (!wantsPrice) Market.Prices.EMPTY else if (look) {
             val names = runCatching {
                 gemini.generate(
                     "Sos un lector de pantallas de Warframe.",
@@ -145,7 +163,7 @@ class OrdisBrain(private val apiKeyProvider: () -> String, private val modelProv
             Market.contextForText("$question | $titles")
         }
         val wikiMs = since(t0)
-        val context = wiki + item + live + market
+        val context = wiki + item + live + market.context
 
         val userText = buildString {
             append("CONTEXTO:\n")
@@ -164,7 +182,7 @@ class OrdisBrain(private val apiKeyProvider: () -> String, private val modelProv
         var searchFailed = false
         val reply = try {
             val answer = try {
-                gemini.generateStream(SYSTEM_INSTRUCTION, turns, maxOutputTokens = if (build) 1400 else if (look) 1000 else 700) { acc ->
+                gemini.generateStream(systemInstruction(), turns, maxOutputTokens = if (build) 1400 else if (look) 1000 else 700) { acc ->
                     if (firstMs < 0) firstMs = since(tg)
                     onPartial?.invoke(acc)
                 }
@@ -174,7 +192,7 @@ class OrdisBrain(private val apiKeyProvider: () -> String, private val modelProv
                 Log.w(TAG, "búsqueda de Google no disponible; sigo sin ella", e)
                 gemini.googleSearch = false
                 searchFailed = true
-                gemini.generateStream(SYSTEM_INSTRUCTION, turns, maxOutputTokens = if (build) 1400 else if (look) 1000 else 700) { acc ->
+                gemini.generateStream(systemInstruction(), turns, maxOutputTokens = if (build) 1400 else if (look) 1000 else 700) { acc ->
                     if (firstMs < 0) firstMs = since(tg)
                     onPartial?.invoke(acc)
                 }
@@ -183,7 +201,7 @@ class OrdisBrain(private val apiKeyProvider: () -> String, private val modelProv
             // Guardamos la pregunta sin el contexto para no inflar el historial.
             remember(GeminiClient.Turn("user", if (look) "(Mirá Ordis, con captura) $question" else question))
             remember(GeminiClient.Turn("model", answer))
-            Reply(answer, wikiMs, firstMs, since(t0), ok = true, searched = gemini.googleSearch, searchFailed = searchFailed)
+            Reply(answer, wikiMs, firstMs, since(t0), ok = true, searched = gemini.googleSearch, searchFailed = searchFailed, offers = market.offers)
         } catch (e: GeminiClient.GeminiException) {
             Log.w(TAG, "gemini falló", e)
             Reply(friendlyGeminiError(e), wikiMs, firstMs, since(t0))

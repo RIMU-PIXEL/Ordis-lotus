@@ -139,6 +139,7 @@ class MainActivity : AppCompatActivity() {
             ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), REQ_MIC)
         }
 
+        setupPersonaSection()
         setupVoiceSection()
         setupLoreSection()
         setupLiveSection()
@@ -155,6 +156,22 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ---- Voz de Ordis ----
+
+    private fun setupPersonaSection() {
+        val group = findViewById<android.widget.RadioGroup>(R.id.radioPersona)
+        group.check(if (Prefs.isLotus(this)) R.id.radioLotus else R.id.radioOrdis)
+        findViewById<TextView>(R.id.txtVoiceTitle).text = "Voz de ${if (Prefs.isLotus(this)) "Lotus" else "Ordis"}"
+        group.setOnCheckedChangeListener { _, id ->
+            val p = if (id == R.id.radioLotus) "lotus" else "ordis"
+            if (p == Prefs.persona(this)) return@setOnCheckedChangeListener
+            Prefs.setPersona(this, p)
+            Persona.load(this)
+            voice?.stop()
+            Toast.makeText(this, if (p == "lotus") "Lotus al habla, Tenno." else "¡Ordis está de vuelta, Operador!", Toast.LENGTH_SHORT).show()
+            // Recarga la pantalla para mostrar la voz, velocidad, tono y efecto de la personalidad elegida.
+            recreate()
+        }
+    }
 
     private fun setupVoiceSection() {
         spinnerVoice = findViewById(R.id.spinnerVoice)
@@ -213,7 +230,7 @@ class MainActivity : AppCompatActivity() {
             val v = voice
             if (v == null || !v.isReady) {
                 Toast.makeText(this, "El texto a voz del teléfono todavía no está listo.", Toast.LENGTH_SHORT).show()
-            } else v.speak(SAMPLE_LINE)
+            } else v.speak(Persona.sample)
         }
         findViewById<Button>(R.id.btnResetVoice).setOnClickListener {
             Prefs.setSpeechRate(this, Prefs.RATE_DEFAULT)
@@ -222,9 +239,9 @@ class MainActivity : AppCompatActivity() {
             seekPitch.progress = toProgress(Prefs.PITCH_DEFAULT)
             Prefs.setVoiceName(this, "")
             spinnerVoice.setSelection(0)
-            Prefs.setRobotEffect(this, true)
+            Prefs.setRobotEffect(this, !Prefs.isLotus(this))
             Prefs.setRobotIntensity(this, Prefs.ROBOT_INTENSITY_DEFAULT)
-            switchRobot.isChecked = true
+            switchRobot.isChecked = !Prefs.isLotus(this)
             seekRobot.progress = Prefs.ROBOT_INTENSITY_DEFAULT
             robotLabel()
             updateSliderLabels()
@@ -372,7 +389,7 @@ class MainActivity : AppCompatActivity() {
     private fun populateVoices(v: VoiceOutput) {
         if (isFinishing || isDestroyed) return
         val voices = v.spanishVoices()
-        val auto = VoiceOutput.pickDefault(voices)
+        val auto = VoiceOutput.pickDefault(voices, female = Prefs.isLotus(this))
         val labels = mutableListOf(
             if (auto != null) "$AUTO_LABEL: ${VoiceOutput.label(auto)}" else "$AUTO_LABEL (predeterminada del teléfono)"
         )
@@ -386,7 +403,7 @@ class MainActivity : AppCompatActivity() {
         txtVoiceStatus.text = when {
             voices.isEmpty() -> "No hay voces en español instaladas: se usa la voz por defecto del teléfono."
             saved.isNotEmpty() && idx < 0 -> "La voz guardada ya no está instalada; se usa la automática."
-            else -> "${voices.size} voces en español. Elegí una y tocá «Probar». «Probable masculina» es una estimación por el nombre."
+            else -> "${voices.size} voces en español. Elegí una y tocá «Probar». «Probable masculina/femenina» es una estimación por el nombre."
         }
     }
 

@@ -9,6 +9,7 @@ object Prefs {
     private const val KEY_API = "gemini_api_key"
     private const val KEY_MODEL = "gemini_model"
     private const val KEY_VOICE = "voice_enabled"
+    private const val KEY_PERSONA = "persona"
     private const val KEY_VOICE_NAME = "tts_voice_name"
     private const val KEY_RATE = "tts_rate"
     private const val KEY_PITCH = "tts_pitch"
@@ -108,6 +109,19 @@ object Prefs {
         ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean(KEY_TIMINGS, value).apply()
     }
 
+    /** Personalidad: "ordis" (por defecto) o "lotus". Voz, velocidad, tono y efecto se guardan aparte para cada una. */
+    fun persona(ctx: Context): String =
+        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(KEY_PERSONA, "ordis").orEmpty().ifBlank { "ordis" }
+
+    fun setPersona(ctx: Context, value: String) {
+        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(KEY_PERSONA, value).apply()
+    }
+
+    fun isLotus(ctx: Context): Boolean = persona(ctx) == "lotus"
+
+    /** Clave de voz propia de la personalidad activa (Ordis usa las de siempre). */
+    private fun pk(ctx: Context, key: String) = if (isLotus(ctx)) "lotus_$key" else key
+
     /** Voz de Ordis (TTS) activada; por defecto sí. */
     fun voiceEnabled(ctx: Context): Boolean =
         ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(KEY_VOICE, true)
@@ -118,40 +132,40 @@ object Prefs {
 
     /** Nombre de la voz TTS elegida ("" = automática). */
     fun voiceName(ctx: Context): String =
-        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(KEY_VOICE_NAME, "").orEmpty()
+        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(pk(ctx, KEY_VOICE_NAME), "").orEmpty()
 
     fun setVoiceName(ctx: Context, value: String) {
-        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(KEY_VOICE_NAME, value).apply()
+        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(pk(ctx, KEY_VOICE_NAME), value).apply()
     }
 
     fun speechRate(ctx: Context): Float =
-        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).getFloat(KEY_RATE, RATE_DEFAULT).coerceIn(TTS_MIN, TTS_MAX)
+        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).getFloat(pk(ctx, KEY_RATE), RATE_DEFAULT).coerceIn(TTS_MIN, TTS_MAX)
 
     fun setSpeechRate(ctx: Context, value: Float) {
-        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putFloat(KEY_RATE, value.coerceIn(TTS_MIN, TTS_MAX)).apply()
+        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putFloat(pk(ctx, KEY_RATE), value.coerceIn(TTS_MIN, TTS_MAX)).apply()
     }
 
     fun pitch(ctx: Context): Float =
-        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).getFloat(KEY_PITCH, PITCH_DEFAULT).coerceIn(TTS_MIN, TTS_MAX)
+        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).getFloat(pk(ctx, KEY_PITCH), PITCH_DEFAULT).coerceIn(TTS_MIN, TTS_MAX)
 
     fun setPitch(ctx: Context, value: Float) {
-        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putFloat(KEY_PITCH, value.coerceIn(TTS_MIN, TTS_MAX)).apply()
+        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putFloat(pk(ctx, KEY_PITCH), value.coerceIn(TTS_MIN, TTS_MAX)).apply()
     }
 
     /** «Efecto Ordis (robot)»: voz procesada como cefalón; por defecto sí. */
     fun robotEffect(ctx: Context): Boolean =
-        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(KEY_ROBOT, true)
+        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(pk(ctx, KEY_ROBOT), !isLotus(ctx))
 
     fun setRobotEffect(ctx: Context, value: Boolean) {
-        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean(KEY_ROBOT, value).apply()
+        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean(pk(ctx, KEY_ROBOT), value).apply()
     }
 
     /** Intensidad del efecto, 0 a 100 (por defecto 60). */
     fun robotIntensity(ctx: Context): Int =
-        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).getInt(KEY_ROBOT_INTENSITY, ROBOT_INTENSITY_DEFAULT).coerceIn(0, 100)
+        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).getInt(pk(ctx, KEY_ROBOT_INTENSITY), ROBOT_INTENSITY_DEFAULT).coerceIn(0, 100)
 
     fun setRobotIntensity(ctx: Context, value: Int) {
-        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putInt(KEY_ROBOT_INTENSITY, value.coerceIn(0, 100)).apply()
+        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putInt(pk(ctx, KEY_ROBOT_INTENSITY), value.coerceIn(0, 100)).apply()
     }
 
     /** «Charla de Ordis (lore)»: datos curiosos cada tanto mientras la burbuja está activa; por defecto sí. */

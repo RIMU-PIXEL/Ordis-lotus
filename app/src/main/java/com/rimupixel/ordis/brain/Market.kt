@@ -14,7 +14,13 @@ object Market {
     private const val TAG = "OrdisMarket"
     private const val API = "https://api.warframe.market/v2"
 
-    private class Item(val slug: String, val nameEs: String, val en: String, val es: String, val enTok: Set<String>, val esTok: Set<String>)
+    private class Item(val slug: String, val nameEs: String, val nameEn: String, val en: String, val es: String, val enTok: Set<String>, val esTok: Set<String>)
+
+    /** Vendedor más barato de un ítem, con el mensaje listo para pegar en el chat del juego. */
+    data class Offer(val itemEs: String, val seller: String, val platinum: Int, val ingame: Boolean, val whisper: String)
+
+    /** Resultado de una búsqueda de precios: bloque para Gemini + ofertas para copiar. */
+    data class Prices(val context: String, val offers: List<Offer>) { companion object { val EMPTY = Prices("", emptyList()) } }
 
     @Volatile private var items: List<Item> = emptyList()
     @Volatile private var loadedAt = 0L
@@ -37,7 +43,7 @@ object Market {
             val en = i18n.optJSONObject("en")?.optString("name").orEmpty()
             val es = i18n.optJSONObject("es")?.optString("name").orEmpty().ifBlank { en }
             if (en.isBlank()) continue
-            out += Item(o.optString("slug"), es, norm(en), norm(es), tokens(en), tokens(es))
+            out += Item(o.optString("slug"), es, en, norm(en), norm(es), tokens(en), tokens(es))
         }
         items = out.sortedByDescending { maxOf(it.en.length, it.es.length) }
         loadedAt = now
@@ -75,33 +81,50 @@ object Market {
         return if (score >= 0.6) best else null
     }
 
-    private fun priceLine(item: Item): String? = runCatching {
+    private fun priceLine(item: Item): Pair<String, Offer?>? = runCatching {
         val d = JSONObject(Http.get("$API/orders/item/${item.slug}/top")).getJSONObject("data")
         fun list(k: String) = d.optJSONArray(k)?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } }.orEmpty()
-        val sell = list("sell").map { it.optInt("platinum") }.filter { it > 0 }
+        val sellOrders = list("sell").filter { it.optInt("platinum") > 0 }
+        val sell = sellOrders.map { it.optInt("platinum") }
         val buy = list("buy").map { it.optInt("platinum") }.filter { it > 0 }
-        if (sell.isEmpty() && buy.isEmpty()) return@runCatching "- ${item.nameEs}: sin órdenes activas ahora"
-        buildString {
+        if (sell.isEmpty() && buy.isEmpty()) return@runCatching "- ${item.nameEs}: sin órdenes activas ahora" to null
+        // El más barato; a igual precio, el que está en el juego.
+        val best = sellOrders.minWithOrNull(compareBy<JSONObject>({ it.optInt("platinum") },
+            { if (it.optJSONObject("user")?.optString("status") == "ingame") 0 else 1 }))
+        val offer = best?.let { o ->
+            val user = o.optJSONObject("user")
+            val name = user?.optString("ingameName").orEmpty()
+            if (name.isBlank()) null else {
+                val rank = if (o.has("rank")) " (rank ${o.optInt("rank")})" else ""
+                val p = o.optInt("platinum")
+                Offer(item.nameEs, name, p, user?.optString("status") == "ingame",
+                    "/w $name Hi! I want to buy: \"${item.nameEn}$rank\" for $p platinum. (warframe.market)")
+            }
+        }
+        val line = buildString {
             append("- ").append(item.nameEs).append(": ")
             if (sell.isNotEmpty()) append("venden desde ${sell.min()} p (las 5 más baratas: ${sell.sorted().take(5).joinToString("/")})")
             if (buy.isNotEmpty()) { if (sell.isNotEmpty()) append("; "); append("compran hasta ${buy.max()} p") }
         }
+        line to offer
     }.onFailure { e -> Log.w(TAG, "precio de ${item.slug} falló", e) }.getOrNull()
 
-    private suspend fun block(found: List<Item>): String {
-        if (found.isEmpty()) return ""
-        val lines = coroutineScope { found.map { async { priceLine(it) } }.awaitAll() }.filterNotNull()
-        if (lines.isEmpty()) return ""
-        return "\n### Precios en warframe.market (PC, jugadores en línea, ahora)\n" + lines.joinToString("\n") +
-            "\n(Usá estos precios; decí cuál conviene y redondeá. 'p' = platino.)\n"
+    private suspend fun block(found: List<Item>): Prices {
+        if (found.isEmpty()) return Prices.EMPTY
+        val res = coroutineScope { found.map { async { priceLine(it) } }.awaitAll() }.filterNotNull()
+        if (res.isEmpty()) return Prices.EMPTY
+        val ctx = "\n### Precios en warframe.market (PC, jugadores en línea, ahora)\n" + res.joinToString("\n") { it.first } +
+            "\n(Usá estos precios; decí cuál conviene y redondeá. 'p' = platino. El mensaje para comprarle al vendedor más barato " +
+            "aparece aparte con un botón de copiar: no escribas el mensaje ni el nombre del vendedor.)\n"
+        return Prices(ctx, res.mapNotNull { it.second })
     }
 
     /** Precios de los ítems nombrados en [text] (pregunta + títulos de wiki). */
-    suspend fun contextForText(text: String, max: Int = 4): String =
-        runCatching { block(mentioned(text, max)) }.onFailure { Log.w(TAG, "market", it) }.getOrDefault("")
+    suspend fun contextForText(text: String, max: Int = 4): Prices =
+        runCatching { block(mentioned(text, max)) }.onFailure { Log.w(TAG, "market", it) }.getOrDefault(Prices.EMPTY)
 
     /** Precios de nombres leídos en una captura (uno por línea). */
-    suspend fun contextForNames(names: List<String>, max: Int = 6): String = runCatching {
+    suspend fun contextForNames(names: List<String>, max: Int = 6): Prices = runCatching {
         block(names.mapNotNull { bestMatch(it) }.distinctBy { it.slug }.take(max))
-    }.onFailure { Log.w(TAG, "market", it) }.getOrDefault("")
+    }.onFailure { Log.w(TAG, "market", it) }.getOrDefault(Prices.EMPTY)
 }

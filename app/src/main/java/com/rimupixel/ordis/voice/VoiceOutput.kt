@@ -114,11 +114,11 @@ class VoiceOutput(context: Context, private val onReady: ((VoiceOutput) -> Unit)
     /** Aplica voz, velocidad y tono guardados. Se llama antes de cada lectura (cambios "en vivo"). */
     private fun applySettings() {
         if (!ready) return
-        val pref = Prefs.voiceName(appCtx)
+        val pref = Prefs.persona(appCtx) + "|" + Prefs.voiceName(appCtx)
         if (pref != appliedPref || appliedVoice == null) {
             appliedPref = pref
             val voices = spanishVoices()
-            val target = voices.firstOrNull { it.name == pref } ?: pickDefault(voices)
+            val target = voices.firstOrNull { it.name == Prefs.voiceName(appCtx) } ?: pickDefault(voices, female = Prefs.isLotus(appCtx))
             val ok = target != null && runCatching { tts.setVoice(target) == TextToSpeech.SUCCESS }.getOrDefault(false)
             if (ok) {
                 appliedVoice = target!!.name
@@ -267,7 +267,7 @@ class VoiceOutput(context: Context, private val onReady: ((VoiceOutput) -> Unit)
         /** Prefijos de voces de Google que suelen ser masculinas (heurística, puede variar por versión). */
         private val LIKELY_MALE = listOf("es-us-x-esd", "es-es-x-eed", "es-es-x-eef")
         /** Suelen ser femeninas: se dejan para el final. */
-        private val LIKELY_FEMALE = listOf("es-us-x-esc", "es-us-x-esf", "es-es-x-eea", "es-es-x-eec")
+        private val LIKELY_FEMALE = listOf("es-us-x-sfb", "es-us-x-esc", "es-us-x-esf", "es-es-x-eea", "es-es-x-eec")
 
         fun isSpanish(v: Voice): Boolean {
             val lang = v.locale?.language?.lowercase().orEmpty()
@@ -280,7 +280,16 @@ class VoiceOutput(context: Context, private val onReady: ((VoiceOutput) -> Unit)
         }
 
         /** Voz automática: masculina conocida (local antes que online), si no "male" en el nombre, si no ninguna. */
-        fun pickDefault(voices: List<Voice>): Voice? {
+        fun pickDefault(voices: List<Voice>, female: Boolean = false): Voice? {
+            if (female) {
+                for (prefix in LIKELY_FEMALE) {
+                    val matches = voices.filter { it.name.lowercase().startsWith(prefix) }
+                    (matches.firstOrNull { !it.isNetworkConnectionRequired } ?: matches.firstOrNull())?.let { return it }
+                }
+                val named = voices.filter { it.name.lowercase().contains("female") }
+                (named.firstOrNull { !it.isNetworkConnectionRequired } ?: named.firstOrNull())?.let { return it }
+                return null
+            }
             for (prefix in LIKELY_MALE) {
                 val matches = voices.filter { it.name.lowercase().startsWith(prefix) }
                 (matches.firstOrNull { !it.isNetworkConnectionRequired } ?: matches.firstOrNull())?.let { return it }

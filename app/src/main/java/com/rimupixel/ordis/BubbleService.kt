@@ -185,6 +185,7 @@ class BubbleService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        Persona.load(this)
         Thread { com.rimupixel.ordis.brain.OfficialNames.init(applicationContext) }.start()
         wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         subs = SubtitleOverlay(this, wm)
@@ -664,7 +665,8 @@ class BubbleService : Service() {
     }
 
     /** Texto que no se dice en voz alta (voz apagada, avisos): se muestra un tiempo y se va. */
-    private fun showSubtitleTimed(text: String, ms: Long = SubtitleOverlay.readingMs(text)) {
+    private fun showSubtitleTimed(raw: String, ms: Long = SubtitleOverlay.readingMs(raw)) {
+        val text = Persona.adapt(raw)
         if (!subsAllowed()) { if (panel == null && text.length <= 140) toast(text); return }
         subsFromVoice = false
         subs?.show(text, ms)
@@ -682,6 +684,8 @@ class BubbleService : Service() {
 
     private fun showPanel() {
         if (panel != null) return
+        // Si se cambió de personalidad en Ajustes, el panel se arma de nuevo con el nombre y el saludo nuevos.
+        if (Persona.load(this) != builtLotus) panelView = null
         val view = panelView ?: buildPanel().also { panelView = it }
         try {
             wm.addView(view, panelParams)
@@ -695,9 +699,9 @@ class BubbleService : Service() {
         if (messages.childCount == 0) {
             addMessage(
                 if (Prefs.apiKey(this).isBlank())
-                    "Operador... Ordis necesita una API key de Gemini. Abrí la app y guardala, por favor."
+                    Persona.adapt("Operador... Ordis necesita una API key de Gemini. Abrí la app y guardala, por favor.")
                 else
-                    "¡Operador! Ordis está encantado de verte. ¿Qué necesitás saber?",
+                    Persona.greeting,
                 fromUser = false
             )
         }
@@ -708,7 +712,11 @@ class BubbleService : Service() {
         }, 150)
     }
 
+    /** Personalidad con la que se armó el panel actual. */
+    private var builtLotus = false
+
     private fun buildPanel(): View {
+        builtLotus = Persona.lotus
         val accent = ContextCompat.getColor(this, R.color.ordis_accent)
         val gold = ContextCompat.getColor(this, R.color.ordis_gold)
         val textColor = ContextCompat.getColor(this, R.color.ordis_text)
@@ -729,7 +737,7 @@ class BubbleService : Service() {
             gravity = Gravity.CENTER_VERTICAL
         }
         header.addView(TextView(this).apply {
-            text = "ORDIS"
+            text = Persona.header
             setTextColor(gold)
             textSize = 16f
             setTypeface(typeface, android.graphics.Typeface.BOLD)
@@ -779,7 +787,7 @@ class BubbleService : Service() {
             gravity = Gravity.CENTER_VERTICAL
         }
         input = EditText(this).apply {
-            hint = "Preguntale a Ordis…"
+            hint = Persona.hint
             setTextColor(textColor)
             setHintTextColor(Color.argb(140, 230, 244, 247))
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
@@ -854,7 +862,7 @@ class BubbleService : Service() {
 
     private fun addMessage(text: String, fromUser: Boolean): TextView {
         val tv = TextView(this).apply {
-            this.text = if (fromUser) text else OrdisText.forDisplay(text)
+            this.text = if (fromUser) text else OrdisText.forDisplay(Persona.adapt(text))
             setTextIsSelectable(true)
             textSize = 14f
             setTextColor(if (fromUser) Color.BLACK else ContextCompat.getColor(this@BubbleService, R.color.ordis_text))
@@ -883,6 +891,7 @@ class BubbleService : Service() {
     private val sentenceEnd = Regex("[.!?…]+[*\"»)\\]]*\\s+|\\n+")
 
     private fun send(override: String? = null) {
+        Persona.load(this)
         markInteraction()
         if (busy) return
         val q = (override ?: input.text.toString()).trim()
@@ -916,7 +925,7 @@ class BubbleService : Service() {
             return
         }
         if (override == null || !look) addMessage(q, fromUser = true)
-        val pending = addMessage("Ordis está pensando… *bzzt*", fromUser = false)
+        val pending = addMessage(Persona.thinking, fromUser = false)
         busy = true
         sendBtn.isEnabled = false
         voiceOut?.stop()
@@ -948,20 +957,20 @@ class BubbleService : Service() {
         scope.launch {
             val reply = try {
                 val image = if (look) {
-                    pending.text = "Ordis está mirando… *bzzt*"
+                    pending.text = Persona.looking
                     grabScreen()
                 } else null
                 if (look && image == null) {
                     OrdisBrain.Reply("Operador, Ordis no pudo ver la pantalla. Intentá de nuevo; si sigue, cerrá y abrí la burbuja para dar el permiso otra vez.")
                 } else {
-                    if (look) pending.text = "Ordis está pensando… *bzzt*"
+                    if (look) pending.text = Persona.thinking
                     brain.ask(lookQuestion, image) { acc -> pending.post { onPartialMain(acc) } }
                 }
             } catch (e: Exception) {
                 OrdisBrain.Reply("Ordis tuvo un error: ${e.message ?: e.javaClass.simpleName}")
             }
             // Algún pedazo puede seguir encolado en post(): con busy=false se ignora y acá queda el texto final.
-            val answer = reply.text
+            val answer = if (reply.ok) reply.text else Persona.adapt(reply.text)
             pending.text = OrdisText.forDisplay(answer)
             busy = false
             sendBtn.isEnabled = true
@@ -972,6 +981,11 @@ class BubbleService : Service() {
                 spokeAny = true
             }
             if (!spokeAny && panel == null) showSubtitleTimed(OrdisText.forSpeech(answer))
+            if (reply.offers.isNotEmpty()) {
+                reply.offers.forEach { addOfferCard(it) }
+                // Con el panel cerrado (mantener para hablar), el mensaje del más barato queda copiado.
+                if (panel == null) copyWhisper(reply.offers.first())
+            }
             if (Prefs.showTimings(this@BubbleService)) reply.timingLine()?.let { addTimingLine(it) }
             reply.timingLine()?.let { Log.i("OrdisTiming", it) }
             scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
@@ -1019,6 +1033,37 @@ class BubbleService : Service() {
                 else toast("Sin permiso de captura.")
             }
         }
+    }
+
+    /** Tarjeta con el vendedor más barato de warframe.market y un botón para copiar el mensaje de compra. */
+    private fun addOfferCard(offer: com.rimupixel.ordis.brain.Market.Offer) {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), dp(4), dp(6), dp(4))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(Color.argb(255, 22, 38, 54))
+                setStroke(dp(1), ContextCompat.getColor(this@BubbleService, R.color.ordis_gold))
+            }
+        }
+        row.addView(TextView(this).apply {
+            text = "🛒 ${offer.itemEs}\n${offer.seller} · ${offer.platinum} p · ${if (offer.ingame) "en el juego" else "en línea"}"
+            textSize = 13f
+            setTextColor(ContextCompat.getColor(this@BubbleService, R.color.ordis_text))
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(headerButton("📋 Copiar") { copyWhisper(offer) })
+        messages.addView(row, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(6); rightMargin = dp(40) })
+    }
+
+    private fun copyWhisper(offer: com.rimupixel.ordis.brain.Market.Offer) {
+        runCatching {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("warframe.market", offer.whisper))
+            toast("Copiado: mensaje para ${offer.seller} (${offer.platinum} p). Pegalo en el chat del juego.")
+        }.onFailure { toast("No se pudo copiar el mensaje.") }
     }
 
     /** Línea chica y gris debajo de la respuesta de Ordis. */
@@ -1147,7 +1192,7 @@ class BubbleService : Service() {
     private fun updateMicButton(listening: Boolean) {
         if (!::micBtn.isInitialized) return
         micBtn.text = if (listening) "⏺" else "🎤"
-        if (listening) input.hint = "Escuchando…" else input.hint = "Preguntale a Ordis…"
+        if (listening) input.hint = "Escuchando…" else input.hint = Persona.hint
     }
 
     // ---------- Charla de Ordis (lore) ----------
@@ -1402,7 +1447,8 @@ class BubbleService : Service() {
     }
 
     /** Dice algo por iniciativa propia: al chat con su ícono, en voz si está prendida, si no en subtítulo. */
-    private fun showAuto(icon: String, text: String) {
+    private fun showAuto(icon: String, raw: String) {
+        val text = Persona.adapt(raw)
         lastAutoSpeech = SystemClock.elapsedRealtime()
         if (panelView == null) panelView = buildPanel()
         addMessage("$icon $text", fromUser = false)
@@ -1413,6 +1459,6 @@ class BubbleService : Service() {
     }
 
     private fun toast(msg: String) {
-        runCatching { Toast.makeText(this, msg, Toast.LENGTH_SHORT).show() }
+        runCatching { Toast.makeText(this, Persona.adapt(msg), Toast.LENGTH_SHORT).show() }
     }
 }

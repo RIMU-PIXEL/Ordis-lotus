@@ -136,6 +136,47 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="24dp"
+            android:text="Personalidad"
+            android:textColor="@color/ordis_gold"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+
+        <RadioGroup
+            android:id="@+id/radioPersona"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <RadioButton
+                android:id="@+id/radioOrdis"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Ordis"
+                android:textColor="@color/ordis_text" />
+
+            <RadioButton
+                android:id="@+id/radioLotus"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Lotus"
+                android:textColor="@color/ordis_text" />
+        </RadioGroup>
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Mismas funciones con otra forma de hablar. Cada una guarda su propia voz, velocidad, tono y efecto: Lotus arranca con voz femenina y sin efecto robot."
+            android:textColor="@color/ordis_text"
+            android:alpha="0.75"
+            android:textSize="13sp" />
+
+        <TextView
+            android:id="@+id/txtVoiceTitle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
             android:text="Voz de Ordis"
             android:textColor="@color/ordis_gold"
             android:textSize="18sp"
