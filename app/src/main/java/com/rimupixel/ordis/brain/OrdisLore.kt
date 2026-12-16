@@ -65,7 +65,7 @@ object OrdisLore {
             if (page != null) return@repeat
             val title = LoreTopics.pick(recent, tried)
             tried.add(title)
-            val p = runCatching { WikiClient.fetchLoreExtract(title, 1500) }
+            val p = runCatching { WikiClient.fetchLoreExtract(title, 2500) }
                 .onFailure { Log.w(TAG, "wiki falló para $title", it) }.getOrNull()
             if (p != null && p.text.length >= MIN_CHARS) page = p
             else Log.i(TAG, "tema descartado: $title (${p?.text?.length ?: 0} caracteres)")

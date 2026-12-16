@@ -53,7 +53,10 @@ class OrdisBrain(private val apiKeyProvider: () -> String, private val modelProv
             Respondé directo al pedido, en menos de 160 palabras, sin describir la imagen entera.
         """.trimIndent()
 
-        private val WANTS_SEARCH = Regex("busc|googl|internet|en la web|actualiz|nuev|ultim|último|parche|update|tau|hoy")
+        private val WANTS_SEARCH = Regex("busc|googl|internet|en la web|actualiz|nuev|ultim|último|parche|update|tau|hoy|perita|paz ancestral|old peace|brysko|adis|roathe|oscuridad refractaria")
+
+        /** En «Mirá Ordis»: preguntas sobre un ítem en pantalla que conviene cruzar con la wiki. */
+        private val WANTS_ITEM_WIKI = Regex("donde|conseg|farm|drop|que es|para que|sirve|como se|obten|sale de")
 
         private val ORDIS_PERSONA = """
             Sos Ordis, el cefalón de la nave del Tenno en Warframe. Hablás en español rioplatense (voseo: "vos tenés", "fijate", "andá").
@@ -94,7 +97,8 @@ class OrdisBrain(private val apiKeyProvider: () -> String, private val modelProv
             Respondé conciso y práctico, orientado al endgame (builds, farmeo, eficiencia, Camino de Acero), con listas cortas cuando ayuden.
             Para datos concretos (números, ubicaciones, drops, horarios, inventarios) priorizá el CONTEXTO que te paso y, si tenés
             búsqueda de Google, usala para lo que falte o sea reciente (por ejemplo el sistema Tau y contenido nuevo).
-            Si el contexto no trae el dato pero lo sabés, respondé directo, SIN decir que no está en tus bancos de datos.
+            Si el contexto no trae el dato pero lo sabés con seguridad (contenido viejo y estable), respondé directo, SIN decir que no está en tus bancos de datos.
+            Para contenido reciente (sistema Tau, Perita, parches nuevos), drops, ubicaciones o números: si ni el CONTEXTO ni Google lo traen, decilo corto y NO adivines nombres ni cifras.
             Sólo si de verdad no sabés algo, decilo una vez y corto. Nunca digas que no podés buscar en internet.
             Usá SIEMPRE los nombres oficiales de la versión en español del juego (si te paso una lista de NOMBRES OFICIALES, esos mandan) (Platino, Incursiones, Cacería de Arconte, Catalizador
             Orokin, Reactor Orokin, Reliquias del Vacío, Fisuras del Vacío, Camino de Acero, Onda Nocturna, Códice, Repetidor para los Relays, Arbitrajes). Los nombres propios
@@ -161,21 +165,28 @@ class OrdisBrain(private val apiKeyProvider: () -> String, private val modelProv
         } else ""
         // Precios de warframe.market: de lo que nombra (o de lo que se ve en la captura).
         val wantsPrice = Market.WANTS_PRICE.containsMatchIn(SearchTerms.norm(question))
+        val wantsItemWiki = look && WANTS_ITEM_WIKI.containsMatchIn(SearchTerms.norm(question))
+        // Una sola lectura rápida de nombres en pantalla, compartida por precios y wiki.
+        val screenNames = if (look && (wantsPrice || wantsItemWiki)) runCatching {
+            gemini.generate(
+                "Sos un lector de pantallas de Warframe.",
+                listOf(GeminiClient.Turn("user", "Listá los nombres exactos de los ítems que se ven (recompensas de reliquia, piezas Prime, mods, arcanos, armas, recursos), tal como aparecen escritos. Uno por línea, máximo 6, sin nada más. Si no hay, respondé NADA.", image)),
+                temperature = 0.0, maxOutputTokens = 150, timeoutMs = 12_000
+            )
+        }.getOrDefault("").lines().map { it.trim().trimStart('-', '*', '•', ' ') }.filter { it.isNotBlank() && !it.equals("NADA", true) }
+        else emptyList()
+        // «Mirá Ordis» + «¿dónde se consigue?»: cruzar los nombres leídos con la wiki.
+        val lookWiki = if (wantsItemWiki && screenNames.isNotEmpty())
+            runCatching { wikiContext(gemini, screenNames.take(2).joinToString(" "), allowTranslate = false) }.getOrDefault("")
+        else ""
         val market = if (!wantsPrice) Market.Prices.EMPTY else if (look) {
-            val names = runCatching {
-                gemini.generate(
-                    "Sos un lector de pantallas de Warframe.",
-                    listOf(GeminiClient.Turn("user", "Listá los nombres exactos de los ítems comerciables que se ven (recompensas de reliquia, piezas Prime, mods, arcanos), tal como aparecen escritos. Uno por línea, máximo 6, sin nada más. Si no hay, respondé NADA.", image)),
-                    temperature = 0.0, maxOutputTokens = 150, timeoutMs = 12_000
-                )
-            }.getOrDefault("").lines().map { it.trim().trimStart('-', '*', '•', ' ') }.filter { it.isNotBlank() && !it.equals("NADA", true) }
-            Market.contextForNames(names)
+            Market.contextForNames(screenNames)
         } else {
             val titles = Regex("### Wiki: (.+)").findAll(wiki).joinToString(" | ") { it.groupValues[1] }
             Market.contextForText("$question | $titles")
         }
         val wikiMs = since(t0)
-        val context = wiki + item + live + market.context
+        val context = wiki + lookWiki + item + live + market.context
 
         val userText = buildString {
             append("CONTEXTO:\n")
@@ -249,7 +260,7 @@ class OrdisBrain(private val apiKeyProvider: () -> String, private val modelProv
             val wanted = if (exact.size >= 2) 2 else if (titles.isNotEmpty() && clearlyMatches(titles[0], question, q)) 1 else 2
             val pages = coroutineScope {
                 titles.take(wanted).mapIndexed { i, t ->
-                    async { runCatching { WikiClient.fetchPage(t, if (i == 0) 1800 else 900) }.getOrNull() }
+                    async { runCatching { WikiClient.fetchPage(t, if (i == 0) 5000 else 1500) }.getOrNull() }
                 }.awaitAll()
             }.filterNotNull()
             buildString {
