@@ -53,7 +53,7 @@ class OrdisBrain(private val apiKeyProvider: () -> String, private val modelProv
             Respondé directo al pedido, en menos de 160 palabras, sin describir la imagen entera.
         """.trimIndent()
 
-        private val WANTS_SEARCH = Regex("busc|googl|internet|en la web|actualiz|nuev|ultim|último|parche|update|tau|hoy|perita|paz ancestral|old peace|brysko|adis|roathe|oscuridad refractaria")
+        private val WANTS_SEARCH = Regex("busc|googl|internet|en la web|actualiz|nuev|ultim|último|parche|update|tau|hoy|perita|paz ancestral|old peace|brysko|adis|roathe|oscuridad refractaria|fornax|natahgasa|vondar|dabormu|portau|lashali|hunra|larynde|rompenucleos|rompenúcleos|siembramundos|ultima flor|última flor")
 
         /** En «Mirá Ordis»: preguntas sobre un ítem en pantalla que conviene cruzar con la wiki. */
         private val WANTS_ITEM_WIKI = Regex("donde|conseg|farm|drop|que es|para que|sirve|como se|obten|sale de")
